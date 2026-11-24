@@ -57,7 +57,7 @@
       {/if}
       {#if spec.open !== false}
         {#if spec.size}
-          <div class="pane-edge {spec.edge === 'start' ? 'left' : 'right'}" role="presentation" onpointerdowncapture={(e) => holdPane(e, storeKey(spec.key), `--${spec.key}-size`, saved(spec.key))}>
+          <div class="pane-edge {spec.edge === 'start' ? 'left' : 'right'}" role="presentation" data-no-drag onpointerdowncapture={(e) => holdPane(e, storeKey(spec.key), `--${spec.key}-size`, saved(spec.key))}>
             <DraggableEdge options={{ property: `--${spec.key}-size`, anchor: spec.edge === 'start' ? 'left' : 'right', gridSelector: `#${gridId}` }} />
           </div>
         {/if}

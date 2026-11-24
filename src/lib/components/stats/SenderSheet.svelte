@@ -12,33 +12,34 @@
   import { t } from '$lib/i18n.svelte'
 
   interface Props {
-    personId: string
-    person: PersonStat | null
-    rankings: Ranking[]
+    person_id: string
     range: Range
     onclose: () => void
   }
 
-  let { personId, person, rankings, range, onclose }: Props = $props()
+  let { person_id, range, onclose }: Props = $props()
 
   let own = $state<Stats | null>(null)
+  let person = $state<PersonStat | null>(null)
+  let rankings = $state<Ranking[]>([])
   let loading = $state(true)
   let failure = $state<string | null>(null)
 
-  const positions = $derived(rankingPositions(rankings, personId))
-  const known = $derived($peopleStore.find((p) => p.id === personId) ?? null)
-  const face = $derived<AvatarSource>(known ? personAvatar(known) : { shape: 'person', id: personId, name: person?.name ?? '?', src: null, color: null, faces: [], icon: null })
+  const positions = $derived(rankingPositions(rankings, person_id))
+  const known = $derived($peopleStore.find((p) => p.id === person_id) ?? null)
+  const face = $derived<AvatarSource>(known ? personAvatar(known) : { shape: 'person', id: person_id, name: person?.name ?? '?', src: null, color: null, faces: [], icon: null })
 
   $effect(() => {
-    const id = personId
+    const id = person_id
     const r = range
     loading = true
     failure = null
     own = null
-    api
-      .getStats(rangeInput(r, { person_ids: [id] }))
-      .then((stats) => {
-        own = stats
+    Promise.all([api.getStats(rangeInput(r)), api.getStats(rangeInput(r, { person_ids: [id] }))])
+      .then(([all, mine]) => {
+        person = all.by_person.find((p) => p.person_id === id) ?? null
+        rankings = all.rankings ?? []
+        own = mine
       })
       .catch((error) => {
         failure = String(error)
@@ -55,7 +56,7 @@
 <Sheet testid="stats-sender" label={person?.name ?? t('stats.sender.fallback')} width="52rem" {onclose}>
   <div class="stats-tokens p-6">
     <div class="flex items-start gap-4">
-      <Avatar source={face} size="xl" label={t('stats.sender.openProfile')} onclick={() => goto('/main/person/' + personId + '/profile')} />
+      <Avatar source={face} size="xl" label={t('stats.sender.openProfile')} onclick={() => goto('/main/person/' + person_id + '/profile')} />
       <div class="min-w-0 flex-1">
         <div class="flex items-center gap-2">
           <h2 class="truncate text-[15px] font-semibold tracking-tight text-ink">{person?.name ?? t('stats.sender.unknown')}</h2>
@@ -105,7 +106,7 @@
   </div>
   {#snippet footer()}
     <span class="font-mono text-[11px] text-ink-3">{range.start} → {range.end}</span>
-    <Button class="ml-auto" icon="lucide:id-card" onclick={() => goto('/main/person/' + personId + '/profile')}>{t('stats.sender.openProfile')}</Button>
-    <Button variant="primary" icon="lucide:arrow-right" onclick={() => goto('/main/person/' + personId)}>{t('stats.sender.openThread')}</Button>
+    <Button class="ml-auto" icon="lucide:id-card" onclick={() => goto('/main/person/' + person_id + '/profile')}>{t('stats.sender.openProfile')}</Button>
+    <Button variant="primary" icon="lucide:arrow-right" onclick={() => goto('/main/person/' + person_id)}>{t('stats.sender.openThread')}</Button>
   {/snippet}
 </Sheet>

@@ -1,16 +1,20 @@
 <script lang="ts">
-  import { modalsClose } from '$lib/modals'
   import { COMPOSER_CATEGORY, composerKeys, getShortcutsByCategory, formatShortcutKeys } from '$lib/shortcuts'
   import { layoutSettings, messageSetting } from '$lib/layoutSettings'
   import { Kbd, Sheet } from '$lib/components/ui'
   import { t } from '$lib/i18n.svelte'
 
+  interface Props {
+    onclose: () => void
+  }
+
+  let { onclose }: Props = $props()
 
   let categories = $state(getShortcutsByCategory())
   const composing = $derived(composerKeys(messageSetting($layoutSettings, 'messages.enter_sends')))
 </script>
 
-<Sheet label={t('modals.command.shortcuts')} width="34rem" onclose={modalsClose}>
+<Sheet testid="shortcuts" label={t('modals.command.shortcuts')} width="34rem" onclose={onclose}>
   <div class="px-5 pb-3 pt-5">
     <h2 class="text-[15px] font-semibold tracking-tight text-ink">{t('modals.command.shortcuts')}</h2>
   </div>

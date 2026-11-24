@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use sqlx::{Pool, Sqlite, Row};
 use uuid::Uuid;
-use tauri::{WebviewWindow, Emitter};
+use tauri::{WebviewWindow, Emitter, Manager};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct User {
@@ -304,7 +304,7 @@ impl User {
             .is_none();
 
         let action = if is_new { "Inserting" } else { "Updating" };
-        println!("👤 {} user: {} ({} - {})", 
+        log::info!("{} user: {} ({} - {})", 
             action, 
             self.id, 
             self.display_name.as_deref().unwrap_or("No name"), 
@@ -335,11 +335,11 @@ impl User {
         .execute(pool)
         .await
         .map_err(|e| {
-            println!("  ❌ Failed to save user {}: {}", self.id, e);
+            log::error!("Failed to save user {}: {}", self.id, e);
             format!("Failed to save user: {}", e)
         })?;
         
-        println!("  ✅ User saved successfully: {}", self.id);
+        log::info!("User saved successfully: {}", self.id);
         Ok(())
     }
 
@@ -355,11 +355,11 @@ impl User {
 
         if let Some(window) = window {
             let event_name = if is_new { "user-created" } else { "user-updated" };
-            println!("  📤 Emitting {} event for user {}", event_name, self.id);
-            if let Err(e) = window.emit(event_name, &self) {
-                eprintln!("  ❌ Failed to emit {} event: {}", event_name, e);
+            log::info!("Emitting {} event for user {}", event_name, self.id);
+            if let Err(e) = window.app_handle().emit(event_name, &self) {
+                log::error!("Failed to emit {} event: {}", event_name, e);
             } else {
-                println!("  ✅ {} event emitted successfully", event_name);
+                log::info!("{} event emitted successfully", event_name);
             }
         }
         
@@ -478,7 +478,7 @@ impl ProviderUser {
     }
 
     pub async fn save_to_db(&self, pool: &Pool<Sqlite>) -> Result<(), String> {
-        println!("🆔 Saving provider_user: {} for provider {} (user: {}, name: {})", 
+        log::info!("Saving provider_user: {} for provider {} (user: {}, name: {})", 
             self.id, 
             self.provider_id, 
             &self.user_id,
@@ -519,11 +519,11 @@ impl ProviderUser {
         .execute(pool)
         .await
         .map_err(|e| {
-            println!("  ❌ Failed to save provider_user {}: {}", self.id, e);
+            log::error!("Failed to save provider_user {}: {}", self.id, e);
             format!("Failed to save provider_user: {}", e)
         })?;
         
-        println!("  ✅ Provider_user saved successfully: {}", self.id);
+        log::info!("Provider_user saved successfully: {}", self.id);
         Ok(())
     }
 
@@ -531,11 +531,11 @@ impl ProviderUser {
         self.save_to_db(pool).await?;
 
         if let Some(window) = window {
-            println!("  📤 Emitting user_provider_updated event for provider_user {}", self.id);
-            if let Err(e) = window.emit("user_provider_updated", &self) {
-                eprintln!("  ❌ Failed to emit user-provider-updated event: {}", e);
+            log::info!("Emitting user_provider_updated event for provider_user {}", self.id);
+            if let Err(e) = window.app_handle().emit("user_provider_updated", &self) {
+                log::error!("Failed to emit user-provider-updated event: {}", e);
             } else {
-                println!("  ✅ Provider user event emitted successfully");
+                log::info!("Provider user event emitted successfully");
             }
         }
         

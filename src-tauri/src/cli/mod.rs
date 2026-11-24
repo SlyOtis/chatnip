@@ -13,7 +13,8 @@ use std::io::Write;
 use std::os::fd::FromRawFd;
 use std::path::PathBuf;
 
-pub const TOOLS: [&str; 10] = ["help", "version", "commands", "call", "skill", "plugin", "mcp", "completion", "path", "config"];
+pub const TOOLS: [&str; 11] = ["help", "version", "commands", "call", "skill", "plugin", "mcp", "completion", "path", "config", "open"];
+pub const APP_TOOLS: [&str; 9] = ["help", "version", "skill", "plugin", "mcp", "completion", "path", "config", "open"];
 pub const EXIT_OK: i32 = 0;
 pub const EXIT_FAILURE: i32 = 1;
 pub const EXIT_USAGE: i32 = 2;
@@ -21,8 +22,32 @@ pub const EXIT_REFUSED: i32 = 3;
 pub const EXIT_AUTH: i32 = 4;
 pub const EXIT_INTERRUPTED: i32 = 130;
 
+pub fn invoked_as(args: &[String]) -> &'static str {
+    let name = args.first().map(|a| a.rsplit('/').next().unwrap_or(a)).unwrap_or(plugin::NAME);
+    if name == plugin::SHORT { plugin::SHORT } else { plugin::NAME }
+}
+
 pub fn wants_cli(args: &[String]) -> bool {
-    args.iter().skip(1).any(|arg| !arg.starts_with("-psn_"))
+    invoked_as(args) == plugin::SHORT || args.iter().skip(1).any(|arg| !arg.starts_with("-psn_"))
+}
+
+pub fn misdirected(args: &[String], subcommand: &str) -> Option<String> {
+    if invoked_as(args) == plugin::SHORT || APP_TOOLS.contains(&subcommand) {
+        return None;
+    }
+    Some(format!("{} is the application; run {} {}", plugin::NAME, plugin::SHORT, args.iter().skip(1).cloned().collect::<Vec<_>>().join(" ")))
+}
+
+fn open_window() -> i32 {
+    let launched = std::process::Command::new("open").args(["-b", engine::IDENTIFIER]).status().map(|s| s.success()).unwrap_or(false);
+    if launched {
+        return EXIT_OK;
+    }
+    use std::os::unix::process::CommandExt;
+    match plugin::executable().and_then(|exe| std::process::Command::new(exe).arg0(plugin::NAME).spawn().map_err(|e| format!("The window did not open: {}", e))) {
+        Ok(_) => EXIT_OK,
+        Err(e) => fail(&e),
+    }
 }
 
 fn result_out() -> std::fs::File {
@@ -110,11 +135,13 @@ pub fn tree() -> Command {
         .subcommand(
             Command::new("plugin")
                 .about("The claude plugin with the skill and the chatnip mcp server")
-                .after_help("chatnip plugin install [--config NAME] [--project]\n  --config NAME  the named config the mcp server runs with, such as mock; the app data when left out\nchatnip plugin status prints the config, home and mode the installed mcp server uses")
+                .after_help("chatnip plugin install [--config NAME] [--project]\n  --config NAME  the named config the mcp server runs with, such as mock; the app data when left out\nchatnip plugin desktop [--config NAME] adds the same server to Claude Desktop\nchatnip plugin status prints the config, home and mode the installed mcp server uses, and exits 3 when the plugin is behind this binary")
                 .subcommand(Command::new("install").about("Write ~/.chatnip/plugin and install chatnip@chatnip through the claude cli").arg(flag("project", "Install for this project instead of the user")))
+                .subcommand(Command::new("desktop").about("Add the chatnip mcp server to the Claude Desktop config, keeping every other entry"))
                 .subcommand(Command::new("status").about("Show what is installed, with the data home and mode its mcp server uses")),
         )
         .subcommand(Command::new("mcp").about("Serve every engine command as a tool over the model context protocol on stdio"))
+        .subcommand(Command::new("open").about("Open the Chatnip window, or bring it to the front"))
         .subcommand(
             Command::new("completion")
                 .about("Print shell completion, or install it with --auto")
@@ -306,7 +333,17 @@ pub fn step(index: usize, total: usize, message: &str) {
 
 pub fn run_command(spec: &'static CommandSpec, args: Value) -> Result<Value, Value> {
     if spec.name != "post_sync" {
-        return engine::dispatch(Box::new(move |call| call(spec.name, args)));
+        let watched = registry::reaches_people(spec) || spec.name.contains("sync");
+        return engine::dispatch(Box::new(move |call| {
+            if watched {
+                step(0, 1, &registry::summary(spec).to_lowercase());
+            }
+            let result = call(spec.name, args);
+            if watched {
+                step(1, 1, if result.is_ok() { "done" } else { "failed" });
+            }
+            result
+        }));
     }
     engine::dispatch(Box::new(|call| {
         let providers = call("get_providers", serde_json::json!({}))?;
@@ -509,6 +546,7 @@ fn tool(name: &str, matches: &ArgMatches, root: &ArgMatches) -> i32 {
             let _ = current.print_long_help();
             EXIT_OK
         }
+        "open" => open_window(),
         "version" => {
             println!("chatnip {}", env!("CARGO_PKG_VERSION"));
             println!("engine {}", if engine::running() { "the open app" } else { "headless when called" });
@@ -541,9 +579,31 @@ fn tool(name: &str, matches: &ArgMatches, root: &ArgMatches) -> i32 {
                     Ok(options) => options,
                     Err(e) => return fail(&e),
                 };
+                match plugin::executable() {
+                    Ok(exe) if plugin::under_target(&exe) => return fail_as(EXIT_REFUSED, &format!("{} is a build folder binary and would stop working at the next build", exe.display()), Some("Run just install, then chatnip plugin install from the linked binary.")),
+                    Ok(_) => {}
+                    Err(e) => return fail(&e),
+                }
                 match plugin::install_plugin(sub.get_flag("project"), &options) {
                     Ok(steps) => {
                         steps.iter().for_each(|s| style::ok(s));
+                        EXIT_OK
+                    }
+                    Err(e) => fail(&e),
+                }
+            }
+            Some(("desktop", _)) => {
+                let options = match plugin_options(root) {
+                    Ok(options) => options,
+                    Err(e) => return fail(&e),
+                };
+                match plugin::desktop(&options) {
+                    Ok(Some(path)) => {
+                        style::ok(&format!("wrote mcpServers.chatnip in {}, restart Claude Desktop to load it", path.display()));
+                        EXIT_OK
+                    }
+                    Ok(None) => {
+                        style::warn(&format!("Claude Desktop is not installed, {} does not exist; nothing written", plugin::desktop_config_path().parent().map(|p| p.display().to_string()).unwrap_or_default()));
                         EXIT_OK
                     }
                     Err(e) => fail(&e),
@@ -566,7 +626,7 @@ fn tool(name: &str, matches: &ArgMatches, root: &ArgMatches) -> i32 {
                 style::field("link", &format!("{}{}", setup.link, if setup.linked { "" } else { " (not linked)" }));
                 style::field("on PATH", if setup.on_path { "yes" } else { "no" });
                 if setup.plugin_version.as_deref() != Some(setup.plugin_current.as_str()) {
-                    style::warn("run chatnip plugin install to bring the plugin up to date");
+                    return fail_as(EXIT_REFUSED, &format!("the installed plugin is {}, this binary carries {}", setup.plugin_version.as_deref().unwrap_or("missing"), setup.plugin_current), Some("Run 'chatnip plugin install'."));
                 }
                 EXIT_OK
             }
@@ -633,7 +693,8 @@ pub fn run(args: Vec<String>) -> i32 {
         println!("chatnip {}", env!("CARGO_PKG_VERSION"));
         return EXIT_OK;
     }
-    let matches = match tree().try_get_matches_from(&args) {
+    let invoked = invoked_as(&args);
+    let matches = match tree().name(invoked).bin_name(invoked).try_get_matches_from(&args) {
         Ok(matches) => matches,
         Err(e) => {
             let _ = e.print();
@@ -644,6 +705,9 @@ pub fn run(args: Vec<String>) -> i32 {
         print_help();
         return EXIT_OK;
     };
+    if let Some(message) = misdirected(&args, name) {
+        return fail_as(EXIT_USAGE, &message, None);
+    }
     if TOOLS.contains(&name) {
         return tool(name, sub, &matches);
     }
@@ -670,6 +734,25 @@ mod tests {
         assert!(!wants_cli(&["chatnip".into(), "-psn_0_12345".into()]));
         assert!(wants_cli(&["chatnip".into(), "conversations".into(), "get".into()]));
         assert!(wants_cli(&["chatnip".into(), "--help".into()]));
+        assert!(wants_cli(&["cnip".into()]));
+        assert!(wants_cli(&["/Users/me/.local/bin/cnip".into()]));
+        assert_eq!(invoked_as(&["/Applications/Chatnip.app/Contents/MacOS/chatnip".into()]), "chatnip");
+        assert_eq!(run(vec!["cnip".into()]), EXIT_OK);
+    }
+
+    #[test]
+    fn chatnip_takes_only_application_commands_and_cnip_takes_everything() {
+        let app = |sub: &str| misdirected(&["chatnip".into(), sub.into(), "get".into()], sub);
+        assert!(app("conversations").unwrap().contains("cnip conversations get"));
+        assert!(app("mcp").is_none());
+        assert!(app("open").is_none());
+        assert!(app("plugin").is_none());
+        assert!(misdirected(&["cnip".into(), "conversations".into(), "get".into()], "conversations").is_none());
+        assert_eq!(run(vec!["chatnip".into(), "conversations".into(), "get".into()]), EXIT_USAGE);
+        assert!(TOOLS.contains(&"open"));
+        assert!(APP_TOOLS.iter().all(|t| TOOLS.contains(t)));
+        assert!(!mcp::tools().iter().any(|t| t["name"] == "open"));
+        assert!(tree().try_get_matches_from(["cnip", "open"]).is_ok());
     }
 
     #[test]
@@ -687,6 +770,8 @@ mod tests {
         assert!(tree().try_get_matches_from(["chatnip", "message", "post"]).is_err());
         assert!(tree().try_get_matches_from(["chatnip", "lock", "delete"]).is_ok());
         assert!(tree().try_get_matches_from(["chatnip", "plugin", "install", "--project", "--config", "mock"]).is_ok());
+        assert!(tree().try_get_matches_from(["chatnip", "plugin", "desktop", "--config", "mock"]).is_ok());
+        assert!(tree().try_get_matches_from(["chatnip", "plugin", "status"]).is_ok());
         assert!(tree().try_get_matches_from(["chatnip", "skill", "install"]).is_ok());
         assert!(tree().try_get_matches_from(["chatnip", "skill", "put"]).is_err());
         assert!(tree().try_get_matches_from(["chatnip", "config", "get"]).is_ok());

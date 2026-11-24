@@ -6,6 +6,8 @@
   import { peopleStore } from '$lib/tauri/people'
   import { renderEmojiHtml, workspaceEmoji } from '$lib/emoji'
   import { openLink } from '$lib/messageLink'
+  import { attachmentSrc } from '$lib/media'
+  import type { Attachment } from '$lib/tauri/types'
 
   interface Props {
     content: string;
@@ -13,9 +15,11 @@
     previews?: boolean;
     metadata?: string | null;
     providerId?: string | null;
+    messageId?: string | null;
+    attachments?: Attachment[];
   }
 
-  let { content, content_type, previews = true, metadata = null, providerId = null }: Props = $props()
+  let { content, content_type, previews = true, metadata = null, providerId = null, messageId = null, attachments = [] }: Props = $props()
 
   let dismissed = $state(loadDismissed())
   let previews_on = $state(false)
@@ -43,10 +47,22 @@
     }
   }
 
+  function localImages(html: string): string {
+    if (!messageId || attachments.length === 0 || !html.includes('<img')) return html
+    const holder = document.createElement('div')
+    holder.innerHTML = html
+    holder.querySelectorAll('img').forEach((img) => {
+      const src = img.getAttribute('src') ?? ''
+      const match = attachments.find((a) => a.url === src || (!!a.content_id && (src.includes(`/hostedContents/${a.content_id}/`) || src.toLowerCase() === `cid:${a.content_id}`.toLowerCase())))
+      if (match) img.setAttribute('src', attachmentSrc(messageId, match))
+    })
+    return holder.innerHTML
+  }
+
   let rendered_html = $derived.by(() => {
     if (!content) return ''
 
-    const html = isHtml(content_type) ? sanitizeHtml(content) : content_type === 'markdown' ? toHtml(fromMarkdown(content)) : parseMarkdown(content)
+    const html = isHtml(content_type) ? localImages(sanitizeHtml(content)) : content_type === 'markdown' ? toHtml(fromMarkdown(content)) : parseMarkdown(content)
 
     $workspaceEmoji
     return renderEmojiHtml(linkMentions(html, mentionsOf(metadata), $peopleStore), providerId)

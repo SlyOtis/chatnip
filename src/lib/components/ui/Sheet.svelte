@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte'
+  import { getContext, type Snippet } from 'svelte'
   import { dismissable, navigable, portal } from '$lib/popover'
 
   interface Props {
@@ -16,6 +16,8 @@
   }
 
   let { label, width = '32rem', anchored = false, emphasis = 'normal', within, movable = true, testid, onclose, children, footer }: Props = $props()
+
+  const inDialog = getContext<boolean | undefined>('dialog') === true
 
   let area = $state<{ top: number; left: number; width: number; height: number } | null>(null)
   let panel = $state<HTMLDivElement | null>(null)
@@ -59,7 +61,14 @@
   })
 </script>
 
-{#if anchored}
+{#if inDialog}
+  <div class="flex min-h-0 flex-1 flex-col" data-testid={testid} data-sheet aria-label={label} role="presentation">
+    <div class="min-h-0 flex-1 overflow-y-auto" data-sheet-content>{@render children?.()}</div>
+    {#if footer}
+      <div class="flex items-center gap-2 border-t border-line px-4 py-3" data-sheet-footer>{@render footer()}</div>
+    {/if}
+  </div>
+{:else if anchored}
   <div class="rise z-40 flex max-h-[70vh] flex-col overflow-hidden rounded-[var(--radius-sheet)] glass" role="dialog" data-testid={testid} aria-label={label} tabindex="-1" style:width={width} use:navigable onkeydown={(e) => e.key === 'Escape' && onclose()}>
     <div class="min-h-0 flex-1 overflow-y-auto">{@render children?.()}</div>
     {#if footer}

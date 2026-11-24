@@ -1,8 +1,10 @@
 import { writable } from 'svelte/store'
-import type { MessageKey } from '$lib/i18n.svelte'
+import { openDialog } from '$lib/dialog'
+import { t, type MessageKey } from '$lib/i18n.svelte'
 import type { Chat, ChatMode, ChatSource, ChatSourceKind, ChatView, Conversation, ViewSettings } from './types'
-import { getChats, putConversation } from './api'
-import { conversationStore, conversationsStore } from './conversations'
+import { goto } from '$app/navigation'
+import { getChats, putConversation, putCurrentConversation } from './api'
+import { conversationHref, conversationStore, conversationsStore } from './conversations'
 
 export const RECEIPTS_KEY = 'builtin:receipts'
 
@@ -20,14 +22,12 @@ export interface NewChatTarget {
   actionId?: string | null
 }
 
-export const newChatStore = writable<NewChatTarget | null>(null)
-
-export function openNewChat(target: NewChatTarget = {}) {
-  newChatStore.set(target)
-}
-
-export function closeNewChat() {
-  newChatStore.set(null)
+export async function openNewChat(target: NewChatTarget = {}): Promise<void> {
+  const made = await openDialog<{ conversation_id: string }>('new-chat', { ...target }, { width: 576, height: 720, label: t('chats.new.title') })
+  if (!made) return
+  await loadChats()
+  await putCurrentConversation(made.conversation_id).catch(() => {})
+  await goto(conversationHref(made.conversation_id))
 }
 
 export const CHAT_MODES: { value: ChatMode; label: MessageKey; icon: string }[] = [
@@ -108,12 +108,6 @@ export function viaStorageKey(chatId: string): string {
   return `chatnip.via.${chatId}`
 }
 
-export const chatDetailsStore = writable<string | null>(null)
-
 export function openChatDetails(conversationId: string) {
-  chatDetailsStore.set(conversationId)
-}
-
-export function closeChatDetails() {
-  chatDetailsStore.set(null)
+  openDialog('chat-dialog', { conversation_id: conversationId }, { width: 544, height: 720, label: t('chats.details.title') })
 }

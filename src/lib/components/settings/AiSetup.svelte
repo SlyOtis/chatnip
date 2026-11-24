@@ -1,11 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import Icon from '@iconify/svelte'
-  import { api } from '$lib/tauri'
+  import { api, mockModeStore, loadMockMode } from '$lib/tauri'
   import type { CliSetup, IntelligenceConnection, SettingRegistry } from '$lib/tauri/types'
   import { PLUGIN_HOME, PLUGIN_HOME_PATH, PLUGIN_MOCK, pluginAction, pluginCommand, pluginHome, pluginOptions } from '$lib/intelligence'
   import { settingValue } from '$lib/settings'
-  import { Button, Field, IconButton, Select, Switch } from '$lib/components/ui'
+  import { Field, IconButton, Select, Switch } from '$lib/components/ui'
   import { t } from '$lib/i18n.svelte'
   import IntelligenceConnections from './IntelligenceConnections.svelte'
 
@@ -23,19 +23,26 @@
   let failure = $state<string | null>(null)
   let registry = $state<SettingRegistry | null>(null)
   let homePath = $state('')
+  let list = $state<IntelligenceConnections | null>(null)
 
   const homeChoice = $derived(pluginHome(registry))
   const chosenPlugin = $derived(pluginOptions(registry))
   const homeOptions = $derived([
     { value: 'app', label: t('settings.ai.pluginHomeApp') },
-    { value: 'mock', label: t('settings.ai.pluginHomeMock') },
+    ...($mockModeStore ? [{ value: 'mock', label: t('settings.ai.pluginHomeMock') }] : []),
     { value: 'custom', label: t('settings.ai.pluginHomeCustom') }
   ])
 
   async function refresh() {
     failure = null
+    loadMockMode()
     api.getCliSetup().then((value) => (cli = value)).catch(() => (cli = null))
     api.getSettingRegistry().then(loadRegistry).catch((error) => (failure = String(error)))
+  }
+
+  export async function check() {
+    refresh()
+    await list?.refresh(true)
   }
 
   onMount(() => {
@@ -84,9 +91,9 @@
   }
 </script>
 
-<div class="flex flex-col gap-4">
+<div class="flex flex-col gap-3">
   {#if part !== 'developer'}
-    <IntelligenceConnections onchange={onconnections} />
+    <IntelligenceConnections bind:this={list} onchange={onconnections} />
   {/if}
 
   {#if failure}
@@ -100,13 +107,16 @@
     </span>
   {/snippet}
 
-  <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] border-y border-line">
-    <section id="developer.plugin" class="flex min-w-0 flex-col gap-3 py-4 pr-5">
+  <div class="flex flex-col gap-3">
+    <section id="developer.plugin" class="flex min-w-0 flex-col gap-3 rounded-[var(--radius-card)] bg-paper-2 p-4 shadow-[inset_0_0_0_1px_var(--line)]">
       <header class="flex items-center gap-2.5">
         <Icon icon="lucide:puzzle" class="text-[15px] text-ink-2" />
         <h3 class="min-w-0 flex-1 text-[14px] font-semibold text-ink">{t('settings.ai.plugin')}</h3>
         {#if cli?.plugin_installed && cli.plugin_version === cli.plugin_current}
           <span class="flex items-center gap-1 text-[12px] text-ink-3"><Icon icon="lucide:check" class="text-[12px]" />{t('settings.ai.installed')}</span>
+        {/if}
+        {#if cli?.claude}
+          <IconButton size="sm" icon="lucide:download" label={t(({ install: 'settings.ai.installPlugin', update: 'settings.ai.update', reinstall: 'settings.ai.reinstall' } as const)[pluginAction(cli)])} testid="plugin-install" busy={busy === 'plugin'} onclick={installPlugin} />
         {/if}
       </header>
       <p class="text-[13px] leading-5 text-ink-3">{t('settings.ai.pluginDescription')}</p>
@@ -134,27 +144,28 @@
             <Field size="sm" mono type="text" data-testid="plugin-home-path" aria-label={t('settings.ai.pluginHomePath')} placeholder={t('settings.ai.pluginHomePath')} autocomplete="off" bind:value={homePath} onchange={() => putPluginSetting(PLUGIN_HOME_PATH, homePath)} />
           {/if}
         </div>
-        <div id="developer.plugin-mock" class="flex items-center gap-3">
-          <span class="min-w-0 flex-1 text-[13px] text-ink-2" title={t('settings.ai.pluginMockHint')}>{t('settings.ai.pluginMock')}</span>
-          <Switch testid="plugin-mock" label={t('settings.ai.pluginMock')} checked={chosenPlugin.mock} onchange={(on) => putPluginSetting(PLUGIN_MOCK, on ? 'true' : 'false')} />
-        </div>
-        {#if cli.claude}
-          <div class="flex items-center gap-2">
-            <Button size="sm" variant="secondary" icon="lucide:download" busy={busy === 'plugin'} testid="plugin-install" onclick={installPlugin}>{t(({ install: 'settings.ai.installPlugin', update: 'settings.ai.update', reinstall: 'settings.ai.reinstall' } as const)[pluginAction(cli)])}</Button>
+        {#if $mockModeStore}
+          <div id="developer.plugin-mock" class="flex items-center gap-3">
+            <span class="min-w-0 flex-1 text-[13px] text-ink-2" title={t('settings.ai.pluginMockHint')}>{t('settings.ai.pluginMock')}</span>
+            <Switch testid="plugin-mock" label={t('settings.ai.pluginMock')} checked={chosenPlugin.mock} onchange={(on) => putPluginSetting(PLUGIN_MOCK, on ? 'true' : 'false')} />
           </div>
-        {:else}
+        {/if}
+        {#if !cli.claude}
           <p class="text-[13px] text-ink-3">{t('settings.ai.installClaudeFirst')}</p>
         {/if}
         {@render command(pluginCommand(chosenPlugin))}
       {/if}
     </section>
 
-    <section id="developer.cli" class="flex min-w-0 flex-col gap-3 border-l border-line py-4 pl-5">
+    <section id="developer.cli" class="flex min-w-0 flex-col gap-3 rounded-[var(--radius-card)] bg-paper-2 p-4 shadow-[inset_0_0_0_1px_var(--line)]">
       <header class="flex items-center gap-2.5">
         <Icon icon="lucide:square-terminal" class="text-[15px] text-ink-2" />
         <h3 class="min-w-0 flex-1 text-[14px] font-semibold text-ink">{t('settings.ai.cli')}</h3>
         {#if cli?.linked}
           <span class="flex items-center gap-1 text-[12px] text-ink-3"><Icon icon="lucide:check" class="text-[12px]" />{t('settings.ai.onPath')}</span>
+        {/if}
+        {#if cli}
+          <IconButton size="sm" icon="lucide:link" label={cli.linked ? t('settings.ai.linkAgain') : t('settings.ai.addToPath')} testid="cli-link" busy={busy === 'path'} onclick={linkCli} />
         {/if}
       </header>
       <p class="text-[13px] leading-5 text-ink-3">{t('settings.ai.cliDescription')}</p>
@@ -167,9 +178,6 @@
             <dd class="text-ink-2">{t('settings.ai.addToPathHint', { path: '~/.local/bin' })}</dd>
           {/if}
         </dl>
-        <div class="flex items-center gap-2">
-          <Button size="sm" variant="secondary" icon="lucide:link" busy={busy === 'path'} onclick={linkCli}>{cli.linked ? t('settings.ai.linkAgain') : t('settings.ai.addToPath')}</Button>
-        </div>
         {@render command('chatnip conversations get')}
         {@render command('chatnip commands')}
       {/if}

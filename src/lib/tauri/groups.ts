@@ -2,6 +2,8 @@ import { derived, writable } from 'svelte/store'
 import type { Conversation, Group, GroupQuery, GroupSort, Inbox, Tag } from './types'
 import { getGroups } from './api'
 import { conversationsStore } from './conversations'
+import { openDialog } from '$lib/dialog'
+import type { GroupEditorProps, GroupEditorResult, GroupEditorScope } from '$lib/components/settings/GroupEditor.svelte'
 import { t, type MessageKey } from '$lib/i18n.svelte'
 
 export const groupsStore = writable<Group[]>([])
@@ -15,6 +17,10 @@ export interface GroupDialog {
 }
 
 export const groupDialog = writable<GroupDialog | null>(null)
+
+export function openGroupEditor(scope: GroupEditorScope, group_id: string | null, parent_id: string | null): Promise<GroupEditorResult | null> {
+  return openDialog<GroupEditorResult, GroupEditorProps>('group-editor', { scope, group_id, parent_id }, { width: 576, height: 640, label: t(group_id ? 'settings.group.edit' : 'settings.group.new') })
+}
 
 export async function loadGroups(): Promise<Group[]> {
   const groups = await getGroups()

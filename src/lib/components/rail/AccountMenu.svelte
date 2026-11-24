@@ -7,8 +7,6 @@
   import { anchored, boxOf } from '$lib/popover'
   import { modalsShow } from '$lib/modals'
   import { providerLabel } from '$lib/providerIcons'
-  import { settingHref } from '$lib/settings'
-  import { myUserIds, peopleStore, personProfileHref } from '$lib/tauri/people'
   import { Avatar, IconButton } from '$lib/components/ui'
   import ProviderIcon from '$lib/components/icons/ProviderIcon.svelte'
   import PresenceDot from '$lib/components/PresenceDot.svelte'
@@ -53,9 +51,7 @@
 
   function openProfile() {
     open = false
-    const ids = new Set([...$myUserIds, ...providers.flatMap((provider) => (provider.account?.user_id ? [provider.account.user_id] : []))])
-    const me = $peopleStore.find((person) => person.identities.some((identity) => !!identity.user_id && ids.has(identity.user_id)))
-    goto(me ? personProfileHref(me.id) : settingHref('accounts.connections'))
+    goto('/main/profile')
   }
 
 </script>
@@ -64,18 +60,12 @@
   <button type="button" class="col-span-2 grid h-full cursor-pointer grid-cols-[var(--icon-cell)_minmax(0,1fr)] items-center text-left" data-testid="rail-account-profile" onclick={openProfile} title={t('inbox.row.openProfile', { name })}>
     <span class="flex items-center justify-center">
       {#if current}
-        <Avatar source={accountAvatar(current)} size="sm" />
+        <Avatar source={accountAvatar(current)} size="md" />
       {:else}
         <Icon icon="lucide:user-round" class="text-[15px] text-ink-3" />
       {/if}
     </span>
-    <span class="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap font-medium text-ink" data-testid="rail-account-name">{name}</span>
-  </button>
-  <button bind:this={button} type="button" class="flex h-6 cursor-pointer items-center gap-0.5 rounded-[0.4rem] px-1 text-ink-3 hover:bg-paper-3 hover:text-ink" data-testid="rail-account" onclick={() => (open = !open)} aria-haspopup="dialog" aria-expanded={open} aria-label={t('app.rail.accountButton', { name })} title={current ? `${name} · ${current.name}` : name}>
-    {#if current}
-      <ProviderIcon providers={[current]} size="xs" max={1} />
-    {/if}
-    <Icon icon="lucide:chevron-up" class="text-[11px]" />
+    <span class="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap pl-1 text-[14.5px] font-medium text-ink" data-testid="rail-account-name">{name}</span>
   </button>
 </div>
 

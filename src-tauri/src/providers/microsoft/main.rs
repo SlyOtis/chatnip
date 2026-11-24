@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Utc, Duration};
+use chrono::{DateTime, Datelike, Local, NaiveDate, Utc, Duration};
 use reqwest::Client;
 use serde_json::Value;
 use base64::{Engine as _, engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD}};
@@ -7,7 +7,7 @@ use crate::utils::text_extraction::html_escape;
 use crate::providers::traits::{
     ProviderTrait, ConversationType, MessageType,
     ResponseConversation, ResponseMessage, ResponseUser, ConnectionIdentity, ResponseAttachment, OutgoingAttachment, OutgoingMessage, OutgoingReference,
-    RemoteCalendar, RemoteEvent, NewRemoteEvent, SystemEvent, SystemEventKind, SystemPerson, Delta, RemoteChange,
+    RemoteCalendar, RemoteEvent, NewRemoteEvent, RemoteFreeBusy, SystemEvent, SystemEventKind, SystemPerson, Delta, RemoteChange,
     NewRemoteConversation, RemoteAlias, RemoteAutoReply, RemoteSearch
 };
 use crate::providers::models::{Delivery, Provider, ProviderCapabilities, ProviderAuth};
@@ -446,7 +446,7 @@ impl ProviderTrait for MicrosoftProvider {
 
         if let Some(conversation_id) = conversation_external_id.strip_prefix("mail:") {
             let mut next = Some(format!(
-                "{}/me/messages?$top=50&$orderby=receivedDateTime desc&$filter=conversationId eq '{}'&$select=id,subject,from,toRecipients,ccRecipients,receivedDateTime,isRead,hasAttachments,body,conversationIndex,internetMessageId,webLink,parentFolderId,categories&$expand=attachments($select=id,name,contentType,size,isInline)",
+                "{}/me/messages?$top=50&$orderby=receivedDateTime desc&$filter=receivedDateTime ge 1970-01-01T00:00:00Z and conversationId eq '{}'&$select=id,subject,from,toRecipients,ccRecipients,receivedDateTime,isRead,hasAttachments,body,conversationIndex,internetMessageId,webLink,parentFolderId,categories&$expand=attachments($select=id,name,contentType,size,isInline)",
                 api,
                 conversation_id.replace('\'', "''")
             ));
@@ -735,37 +735,144 @@ impl ProviderTrait for MicrosoftProvider {
         let data = self.get_json(auth, &format!("{}/me/calendars?$top=100", self.api)).await?;
         Ok(data["value"].as_array().cloned().unwrap_or_default().iter().map(Self::graph_calendar).collect())
     }
-    async fn get_calendar_events(&self, auth: &ProviderAuth, calendar_external_id: &str, from: DateTime<Utc>, to: DateTime<Utc>) -> Result<Vec<RemoteEvent>, String> {
-        let mut url = Some(format!(
-            "{}/me/calendars/{}/calendarView?startDateTime={}&endDateTime={}&$top=200",
-            self.api,
-            urlencoding::encode(calendar_external_id),
-            urlencoding::encode(&from.to_rfc3339()),
-            urlencoding::encode(&to.to_rfc3339())
-        ));
+    async fn get_calendar_events(&self, auth: &ProviderAuth, calendar_external_id: &str, from: DateTime<Utc>, to: DateTime<Utc>, cursor: Option<&str>) -> Result<(Vec<RemoteEvent>, Option<String>), String> {
+        let mut url = Some(match cursor {
+            Some(link) => link.to_string(),
+            None => format!(
+                "{}/me/calendars/{}/calendarView/delta?startDateTime={}&endDateTime={}",
+                self.api,
+                urlencoding::encode(calendar_external_id),
+                urlencoding::encode(&from.to_rfc3339()),
+                urlencoding::encode(&to.to_rfc3339())
+            ),
+        });
         let mut events = Vec::new();
+        let mut next_cursor = None;
         let mut pages = 0;
         while let Some(next) = url.take() {
-            let response = crate::providers::http::send(self.client.get(&next).bearer_auth(&auth.access_token).header("Prefer", "outlook.timezone=\"UTC\"")).await?;
+            let response = crate::providers::http::send(self.client.get(&next).bearer_auth(&auth.access_token).header("Prefer", "outlook.timezone=\"UTC\", odata.maxpagesize=200")).await?;
             let data = Self::read_json(response).await?;
             events.extend(data["value"].as_array().cloned().unwrap_or_default().iter().filter_map(Self::graph_event));
             pages += 1;
-            url = if pages < 20 { data["@odata.nextLink"].as_str().map(String::from) } else { None };
+            next_cursor = data["@odata.deltaLink"].as_str().map(String::from).or(next_cursor);
+            url = if pages < 40 { data["@odata.nextLink"].as_str().map(String::from) } else { None };
         }
-        Ok(events)
+        events.sort_by_key(|e| e.starts_at);
+        Ok((events, next_cursor))
     }
     async fn post_calendar_event(&self, auth: &ProviderAuth, calendar_external_id: &str, event: &NewRemoteEvent) -> Result<RemoteEvent, String> {
         let url = format!("{}/me/calendars/{}/events", self.api, urlencoding::encode(calendar_external_id));
         let created = self.post_json(auth, &url, &Self::graph_event_body(event)).await?;
-        Self::graph_event(&created).ok_or_else(|| "Graph returned an event it could not describe".to_string())
+        let id = created["id"].as_str().ok_or_else(|| "Graph returned an event it could not describe".to_string())?;
+        self.get_graph_event(auth, id).await
     }
-    async fn put_calendar_response(&self, auth: &ProviderAuth, _calendar_external_id: &str, event_external_id: &str, response: &str) -> Result<RemoteEvent, String> {
+    async fn put_calendar_event(&self, auth: &ProviderAuth, calendar_external_id: &str, event_external_id: &str, event: &NewRemoteEvent, scope: &str) -> Result<RemoteEvent, String> {
+        let instance = self.get_graph_event(auth, event_external_id).await?;
+        let mut body = Self::graph_event_body(event);
+        match (scope, instance.series_external_id.clone()) {
+            ("all", Some(master_id)) => {
+                let master = self.get_graph_event(auth, &master_id).await?;
+                let shift = event.starts_at - instance.starts_at;
+                let starts = master.starts_at + shift;
+                let ends = starts + (event.ends_at - event.starts_at);
+                body["start"] = Self::graph_time_body(event.all_day, starts);
+                body["end"] = Self::graph_time_body(event.all_day, ends);
+                if let Some(fields) = body.as_object_mut() {
+                    fields.remove("recurrence");
+                }
+                self.patch_json(auth, &format!("{}/me/events/{}", self.api, urlencoding::encode(&master_id)), &body).await?;
+                self.get_graph_event(auth, event_external_id).await
+            }
+            ("following", Some(master_id)) => {
+                let master_url = format!("{}/me/events/{}", self.api, urlencoding::encode(&master_id));
+                let response = crate::providers::http::send(self.client.get(&master_url).bearer_auth(&auth.access_token).header("Prefer", "outlook.timezone=\"UTC\"")).await?;
+                let master_json = Self::read_json(response).await?;
+                let cut = instance.starts_at.with_timezone(&Local).date_naive() - Duration::days(1);
+                let mut recurrence = master_json["recurrence"].clone();
+                recurrence["range"]["type"] = Value::String("endDate".to_string());
+                recurrence["range"]["endDate"] = Value::String(cut.format("%Y-%m-%d").to_string());
+                if let Some(range) = recurrence["range"].as_object_mut() {
+                    range.remove("numberOfOccurrences");
+                }
+                self.patch_json(auth, &master_url, &serde_json::json!({ "recurrence": recurrence })).await?;
+                let rule = event.recurrence.clone().or_else(|| Self::rrule_from_graph(&master_json["recurrence"]).map(|r| crate::services::calendar_service::rrule_with_until(&r, None)));
+                if let Some(rule) = rule {
+                    body["recurrence"] = Self::graph_recurrence(&rule, event.starts_at.with_timezone(&Local).date_naive());
+                }
+                let created = self.post_json(auth, &format!("{}/me/calendars/{}/events", self.api, urlencoding::encode(calendar_external_id)), &body).await?;
+                let id = created["id"].as_str().ok_or_else(|| "Graph returned an event it could not describe".to_string())?;
+                self.get_graph_event(auth, id).await
+            }
+            _ => {
+                if let Some(fields) = body.as_object_mut() {
+                    fields.remove("recurrence");
+                }
+                self.patch_json(auth, &format!("{}/me/events/{}", self.api, urlencoding::encode(event_external_id)), &body).await?;
+                self.get_graph_event(auth, event_external_id).await
+            }
+        }
+    }
+    async fn delete_calendar_event(&self, auth: &ProviderAuth, _calendar_external_id: &str, event_external_id: &str, scope: &str) -> Result<(), String> {
+        let instance = self.get_graph_event(auth, event_external_id).await?;
+        match (scope, instance.series_external_id.clone()) {
+            ("all", Some(master_id)) => self.delete(auth, &format!("{}/me/events/{}", self.api, urlencoding::encode(&master_id))).await,
+            ("following", Some(master_id)) => {
+                let master_url = format!("{}/me/events/{}", self.api, urlencoding::encode(&master_id));
+                let master_json = self.get_json(auth, &master_url).await?;
+                let cut = instance.starts_at.with_timezone(&Local).date_naive() - Duration::days(1);
+                let mut recurrence = master_json["recurrence"].clone();
+                recurrence["range"]["type"] = Value::String("endDate".to_string());
+                recurrence["range"]["endDate"] = Value::String(cut.format("%Y-%m-%d").to_string());
+                if let Some(range) = recurrence["range"].as_object_mut() {
+                    range.remove("numberOfOccurrences");
+                }
+                self.patch_json(auth, &master_url, &serde_json::json!({ "recurrence": recurrence })).await.map(|_| ())
+            }
+            _ => self.delete(auth, &format!("{}/me/events/{}", self.api, urlencoding::encode(event_external_id))).await,
+        }
+    }
+    async fn put_calendar_response(&self, auth: &ProviderAuth, _calendar_external_id: &str, event_external_id: &str, response: &str, comment: Option<&str>, proposed: Option<(DateTime<Utc>, DateTime<Utc>)>) -> Result<RemoteEvent, String> {
         let verb = Self::response_verb(response)?;
         let event = format!("{}/me/events/{}", self.api, urlencoding::encode(event_external_id));
-        self.post_json(auth, &format!("{}/{}", event, verb), &serde_json::json!({ "sendResponse": true })).await?;
-        let response = crate::providers::http::send(self.client.get(&event).bearer_auth(&auth.access_token).header("Prefer", "outlook.timezone=\"UTC\"")).await?;
-        let answered = Self::read_json(response).await?;
-        Self::graph_event(&answered).ok_or_else(|| "Graph returned an event it could not describe".to_string())
+        let mut body = serde_json::json!({ "sendResponse": true });
+        if let Some(text) = comment.filter(|c| !c.trim().is_empty()) {
+            body["comment"] = Value::String(text.trim().to_string());
+        }
+        if let Some((start, end)) = proposed {
+            if verb == "accept" {
+                return Err("A new time can be proposed with a tentative answer or a decline, not with an accept".to_string());
+            }
+            body["proposedNewTime"] = serde_json::json!({ "start": Self::graph_time_body(false, start), "end": Self::graph_time_body(false, end) });
+        }
+        self.post_json(auth, &format!("{}/{}", event, verb), &body).await?;
+        self.get_graph_event(auth, event_external_id).await
+    }
+    async fn get_free_busy(&self, auth: &ProviderAuth, emails: &[String], from: DateTime<Utc>, to: DateTime<Utc>) -> Result<Vec<RemoteFreeBusy>, String> {
+        if emails.is_empty() {
+            return Ok(Vec::new());
+        }
+        let body = serde_json::json!({
+            "schedules": emails,
+            "startTime": { "dateTime": from.format("%Y-%m-%dT%H:%M:%S").to_string(), "timeZone": "UTC" },
+            "endTime": { "dateTime": to.format("%Y-%m-%dT%H:%M:%S").to_string(), "timeZone": "UTC" },
+            "availabilityViewInterval": 15,
+        });
+        let response = crate::providers::http::send(self.client.post(format!("{}/me/calendar/getSchedule", self.api)).bearer_auth(&auth.access_token).header("Prefer", "outlook.timezone=\"UTC\"").json(&body)).await?;
+        let data = Self::read_json(response).await?;
+        let schedules = data["value"].as_array().cloned().unwrap_or_default();
+        Ok(emails
+            .iter()
+            .map(|email| {
+                let busy = schedules
+                    .iter()
+                    .filter(|s| s["scheduleId"].as_str().map(|id| id.eq_ignore_ascii_case(email)).unwrap_or(false))
+                    .flat_map(|s| s["scheduleItems"].as_array().cloned().unwrap_or_default())
+                    .filter(|item| item["status"].as_str().map(|st| st != "free").unwrap_or(true))
+                    .filter_map(|item| Some((Self::graph_time(&item["start"])?, Self::graph_time(&item["end"])?)))
+                    .collect();
+                RemoteFreeBusy { email: email.clone(), busy }
+            })
+            .collect())
     }
     async fn put_member(&self, auth: &ProviderAuth, conversation_external_id: &str, user_external_id: &str, member: bool) -> Result<bool, String> {
         if conversation_external_id.starts_with("mail:") || Self::split_channel(conversation_external_id).is_some() {
@@ -864,7 +971,7 @@ impl ProviderTrait for MicrosoftProvider {
             let data = match self.get_json(auth, &url).await {
                 Ok(data) => data,
                 Err(e) => {
-                    eprintln!("Teams chats were not checked for changes: {}", e);
+                    log::warn!("Teams chats were not checked for changes: {}", e);
                     out.complete = false;
                     break;
                 }
@@ -1354,8 +1461,16 @@ impl MicrosoftProvider {
         Some(naive.and_utc())
     }
     pub fn graph_event(item: &Value) -> Option<RemoteEvent> {
-        let starts_at = Self::graph_time(&item["start"])?;
-        let ends_at = Self::graph_time(&item["end"]).unwrap_or(starts_at);
+        let removed = item.get("@removed").is_some();
+        let all_day = item["isAllDay"].as_bool().unwrap_or(false);
+        let as_day = |at: DateTime<Utc>| crate::models::event::local_date_start((at + Duration::hours(12)).date_naive());
+        let starts_at = match Self::graph_time(&item["start"]) {
+            Some(at) if all_day => as_day(at),
+            Some(at) => at,
+            None if removed => DateTime::<Utc>::default(),
+            None => return None,
+        };
+        let ends_at = Self::graph_time(&item["end"]).map(|at| if all_day { as_day(at) } else { at }).unwrap_or(starts_at);
         let address = |v: &Value| v["emailAddress"]["address"].as_str().map(|s| s.to_lowercase());
         let notes = item["bodyPreview"].as_str().unwrap_or("").trim().to_string();
         let join = item["onlineMeeting"]["joinUrl"].as_str().or_else(|| item["onlineMeetingUrl"].as_str()).filter(|u| !u.is_empty()).map(String::from);
@@ -1367,22 +1482,29 @@ impl MicrosoftProvider {
             location: item["location"]["displayName"].as_str().unwrap_or("").to_string(),
             starts_at,
             ends_at,
-            all_day: item["isAllDay"].as_bool().unwrap_or(false),
+            all_day,
             attendees: item["attendees"].as_array().cloned().unwrap_or_default().iter().filter_map(address).collect(),
             organizer: address(&item["organizer"]),
             response_status: item["responseStatus"]["response"].as_str().filter(|r| *r != "none").map(String::from),
             online_meeting_url: join,
-            cancelled: item["isCancelled"].as_bool().unwrap_or(false),
+            cancelled: removed || item["isCancelled"].as_bool().unwrap_or(false),
             updated_at: item["lastModifiedDateTime"].as_str().and_then(|s| DateTime::parse_from_rfc3339(s).ok()).map(|d| d.with_timezone(&Utc)).unwrap_or(starts_at),
+            recurrence: Self::rrule_from_graph(&item["recurrence"]),
+            series_external_id: item["seriesMasterId"].as_str().filter(|s| !s.is_empty()).map(String::from),
+            colour: None,
         })
     }
+    pub fn graph_time_body(all_day: bool, at: DateTime<Utc>) -> Value {
+        let local = at.with_timezone(&Local);
+        let text = if all_day { (local + Duration::hours(12)).date_naive().format("%Y-%m-%dT00:00:00").to_string() } else { local.format("%Y-%m-%dT%H:%M:%S").to_string() };
+        serde_json::json!({ "dateTime": text, "timeZone": crate::models::event::local_zone() })
+    }
     pub fn graph_event_body(event: &NewRemoteEvent) -> Value {
-        let time = |at: DateTime<Utc>| serde_json::json!({ "dateTime": at.format("%Y-%m-%dT%H:%M:%S").to_string(), "timeZone": "UTC" });
         let mut body = serde_json::json!({
             "subject": event.title,
             "body": { "contentType": "text", "content": event.notes },
-            "start": time(event.starts_at),
-            "end": time(event.ends_at),
+            "start": Self::graph_time_body(event.all_day, event.starts_at),
+            "end": Self::graph_time_body(event.all_day, event.ends_at),
             "isAllDay": event.all_day,
             "attendees": event.attendees.iter().map(|a| serde_json::json!({ "emailAddress": { "address": a }, "type": "required" })).collect::<Vec<_>>(),
         });
@@ -1393,7 +1515,110 @@ impl MicrosoftProvider {
             body["isOnlineMeeting"] = Value::Bool(true);
             body["onlineMeetingProvider"] = Value::String("teamsForBusiness".to_string());
         }
+        if let Some(rule) = event.recurrence.as_deref().filter(|r| !r.trim().is_empty()) {
+            body["recurrence"] = Self::graph_recurrence(rule.trim(), event.starts_at.with_timezone(&Local).date_naive());
+        }
         body
+    }
+    const DAYS: [(&'static str, &'static str); 7] = [("monday", "MO"), ("tuesday", "TU"), ("wednesday", "WE"), ("thursday", "TH"), ("friday", "FR"), ("saturday", "SA"), ("sunday", "SU")];
+    const INDEXES: [(&'static str, i32); 5] = [("first", 1), ("second", 2), ("third", 3), ("fourth", 4), ("last", -1)];
+    pub fn rrule_from_graph(recurrence: &Value) -> Option<String> {
+        let pattern = recurrence.get("pattern")?;
+        let kind = pattern["type"].as_str()?;
+        let days = || {
+            pattern["daysOfWeek"]
+                .as_array()
+                .map(|list| list.iter().filter_map(|d| d.as_str()).filter_map(|d| Self::DAYS.iter().find(|(name, _)| name.eq_ignore_ascii_case(d)).map(|(_, code)| *code)).collect::<Vec<_>>().join(","))
+                .unwrap_or_default()
+        };
+        let index = || Self::INDEXES.iter().find(|(name, _)| pattern["index"].as_str().map(|i| i.eq_ignore_ascii_case(name)).unwrap_or(false)).map(|(_, n)| *n).unwrap_or(1);
+        let month = pattern["month"].as_i64().unwrap_or(1);
+        let mut parts = vec![match kind {
+            "daily" => "FREQ=DAILY".to_string(),
+            "weekly" => format!("FREQ=WEEKLY;BYDAY={}", days()),
+            "absoluteMonthly" => format!("FREQ=MONTHLY;BYMONTHDAY={}", pattern["dayOfMonth"].as_i64().unwrap_or(1)),
+            "relativeMonthly" => format!("FREQ=MONTHLY;BYDAY={}{}", index(), days()),
+            "absoluteYearly" => format!("FREQ=YEARLY;BYMONTH={};BYMONTHDAY={}", month, pattern["dayOfMonth"].as_i64().unwrap_or(1)),
+            "relativeYearly" => format!("FREQ=YEARLY;BYMONTH={};BYDAY={}{}", month, index(), days()),
+            _ => return None,
+        }];
+        if let Some(interval) = pattern["interval"].as_i64().filter(|i| *i > 1) {
+            parts.push(format!("INTERVAL={}", interval));
+        }
+        let range = &recurrence["range"];
+        match range["type"].as_str() {
+            Some("endDate") => {
+                if let Some(end) = range["endDate"].as_str() {
+                    parts.push(format!("UNTIL={}", end.replace('-', "")));
+                }
+            }
+            Some("numbered") => {
+                if let Some(count) = range["numberOfOccurrences"].as_i64() {
+                    parts.push(format!("COUNT={}", count));
+                }
+            }
+            _ => {}
+        }
+        Some(parts.join(";"))
+    }
+    pub fn graph_recurrence(rule: &str, start: NaiveDate) -> Value {
+        let mut freq = String::new();
+        let mut interval = 1;
+        let mut byday = String::new();
+        let mut bymonthday: Option<i64> = None;
+        let mut bymonth: Option<i64> = None;
+        let mut until: Option<String> = None;
+        let mut count: Option<i64> = None;
+        for part in rule.split(';') {
+            let Some((key, value)) = part.split_once('=') else { continue };
+            match key.trim().to_uppercase().as_str() {
+                "FREQ" => freq = value.trim().to_uppercase(),
+                "INTERVAL" => interval = value.trim().parse().unwrap_or(1),
+                "BYDAY" => byday = value.trim().to_uppercase(),
+                "BYMONTHDAY" => bymonthday = value.trim().parse().ok(),
+                "BYMONTH" => bymonth = value.trim().parse().ok(),
+                "UNTIL" => until = Some(value.trim().chars().take(8).collect()),
+                "COUNT" => count = value.trim().parse().ok(),
+                _ => {}
+            }
+        }
+        let weekday = Self::DAYS[start.weekday().num_days_from_monday() as usize].0;
+        let mut index: Option<i32> = None;
+        let mut names: Vec<&str> = Vec::new();
+        for item in byday.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+            let split = item.find(|c: char| c.is_ascii_alphabetic()).unwrap_or(0);
+            if split > 0 {
+                index = item[..split].parse().ok();
+            }
+            if let Some((name, _)) = Self::DAYS.iter().find(|(_, code)| *code == &item[split..]) {
+                names.push(*name);
+            }
+        }
+        if names.is_empty() {
+            names.push(weekday);
+        }
+        let index_name = Self::INDEXES.iter().find(|(_, n)| Some(*n) == index).map(|(name, _)| *name).unwrap_or("first");
+        let pattern = match freq.as_str() {
+            "WEEKLY" => serde_json::json!({ "type": "weekly", "interval": interval, "daysOfWeek": names, "firstDayOfWeek": "monday" }),
+            "MONTHLY" if !byday.is_empty() => serde_json::json!({ "type": "relativeMonthly", "interval": interval, "daysOfWeek": names, "index": index_name }),
+            "MONTHLY" => serde_json::json!({ "type": "absoluteMonthly", "interval": interval, "dayOfMonth": bymonthday.unwrap_or(start.day() as i64) }),
+            "YEARLY" if !byday.is_empty() => serde_json::json!({ "type": "relativeYearly", "interval": interval, "daysOfWeek": names, "index": index_name, "month": bymonth.unwrap_or(start.month() as i64) }),
+            "YEARLY" => serde_json::json!({ "type": "absoluteYearly", "interval": interval, "dayOfMonth": bymonthday.unwrap_or(start.day() as i64), "month": bymonth.unwrap_or(start.month() as i64) }),
+            _ => serde_json::json!({ "type": "daily", "interval": interval }),
+        };
+        let start_date = start.format("%Y-%m-%d").to_string();
+        let range = match (until, count) {
+            (Some(end), _) if end.len() == 8 => serde_json::json!({ "type": "endDate", "startDate": start_date, "endDate": format!("{}-{}-{}", &end[..4], &end[4..6], &end[6..8]) }),
+            (_, Some(n)) => serde_json::json!({ "type": "numbered", "startDate": start_date, "numberOfOccurrences": n }),
+            _ => serde_json::json!({ "type": "noEnd", "startDate": start_date }),
+        };
+        serde_json::json!({ "pattern": pattern, "range": range })
+    }
+    async fn get_graph_event(&self, auth: &ProviderAuth, event_external_id: &str) -> Result<RemoteEvent, String> {
+        let url = format!("{}/me/events/{}", self.api, urlencoding::encode(event_external_id));
+        let response = crate::providers::http::send(self.client.get(&url).bearer_auth(&auth.access_token).header("Prefer", "outlook.timezone=\"UTC\"")).await?;
+        let item = Self::read_json(response).await?;
+        Self::graph_event(&item).ok_or_else(|| "Graph returned an event it could not describe".to_string())
     }
     fn parse_time(value: Option<&str>) -> DateTime<Utc> {
         value
@@ -1718,12 +1943,12 @@ mod tests {
     }
 
     #[test]
-    fn graph_create_body_requests_a_teams_meeting_in_utc() {
+    fn graph_create_body_requests_a_teams_meeting_in_the_local_zone() {
         let at = |s: &str| DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc);
         let event = NewRemoteEvent { title: "Kickoff".into(), notes: "Agenda".into(), location: "Rom 4".into(), starts_at: at("2026-10-20T08:00:00Z"), ends_at: at("2026-10-20T09:00:00Z"), attendees: vec!["anna.berg@client.example".into()], online_meeting: true, ..Default::default() };
         let body = MicrosoftProvider::graph_event_body(&event);
         assert_eq!(body["subject"], "Kickoff");
-        assert_eq!(body["start"], serde_json::json!({ "dateTime": "2026-10-20T08:00:00", "timeZone": "UTC" }));
+        assert_eq!(body["start"], serde_json::json!({ "dateTime": at("2026-10-20T08:00:00Z").with_timezone(&Local).format("%Y-%m-%dT%H:%M:%S").to_string(), "timeZone": crate::models::event::local_zone() }));
         assert_eq!(body["attendees"][0]["emailAddress"]["address"], "anna.berg@client.example");
         assert_eq!(body["location"]["displayName"], "Rom 4");
         assert_eq!(body["isOnlineMeeting"], true);
@@ -1731,6 +1956,28 @@ mod tests {
         let plain = MicrosoftProvider::graph_event_body(&NewRemoteEvent { online_meeting: false, location: String::new(), ..event });
         assert!(plain.get("isOnlineMeeting").is_none());
         assert!(plain.get("location").is_none());
+    }
+
+    #[test]
+    fn graph_recurrence_round_trips_through_rrule() {
+        let weekly = serde_json::json!({ "pattern": { "type": "weekly", "interval": 2, "daysOfWeek": ["monday", "wednesday"], "firstDayOfWeek": "monday" }, "range": { "type": "endDate", "startDate": "2026-10-19", "endDate": "2026-12-31" } });
+        let rule = MicrosoftProvider::rrule_from_graph(&weekly).unwrap();
+        assert_eq!(rule, "FREQ=WEEKLY;BYDAY=MO,WE;INTERVAL=2;UNTIL=20261231");
+        let back = MicrosoftProvider::graph_recurrence(&rule, NaiveDate::from_ymd_opt(2026, 10, 19).unwrap());
+        assert_eq!(back["pattern"]["type"], "weekly");
+        assert_eq!(back["pattern"]["interval"], 2);
+        assert_eq!(back["pattern"]["daysOfWeek"], serde_json::json!(["monday", "wednesday"]));
+        assert_eq!(back["range"], serde_json::json!({ "type": "endDate", "startDate": "2026-10-19", "endDate": "2026-12-31" }));
+        let monthly = MicrosoftProvider::graph_recurrence("FREQ=MONTHLY;BYDAY=-1FR;COUNT=6", NaiveDate::from_ymd_opt(2026, 10, 30).unwrap());
+        assert_eq!(monthly["pattern"], serde_json::json!({ "type": "relativeMonthly", "interval": 1, "daysOfWeek": ["friday"], "index": "last" }));
+        assert_eq!(monthly["range"]["numberOfOccurrences"], 6);
+        assert_eq!(MicrosoftProvider::rrule_from_graph(&serde_json::json!({ "pattern": { "type": "absoluteMonthly", "dayOfMonth": 15 }, "range": { "type": "noEnd" } })).as_deref(), Some("FREQ=MONTHLY;BYMONTHDAY=15"));
+        assert!(MicrosoftProvider::rrule_from_graph(&Value::Null).is_none());
+        let all_day = NewRemoteEvent { title: "Off".into(), starts_at: crate::models::event::local_date_start(NaiveDate::from_ymd_opt(2026, 10, 23).unwrap()), ends_at: crate::models::event::local_date_start(NaiveDate::from_ymd_opt(2026, 10, 24).unwrap()), all_day: true, ..Default::default() };
+        let body = MicrosoftProvider::graph_event_body(&all_day);
+        assert_eq!(body["start"]["dateTime"], "2026-10-23T00:00:00");
+        assert_eq!(body["end"]["dateTime"], "2026-10-24T00:00:00");
+        assert_eq!(body["isAllDay"], true);
     }
 
     #[test]
@@ -2004,6 +2251,22 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn a_mail_thread_opens_with_a_filter_graph_accepts_beside_its_sort() {
+            let server = MockServer::start().await;
+            Mock::given(method("GET")).and(path("/me/messages")).respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({ "value": [] }))).mount(&server).await;
+            let messages = graph(&server, false).sync_messages(&auth(), "mail:AAQk-thread", None, None).await.unwrap();
+            assert!(messages.is_empty());
+            let listed: Vec<Request> = server.received_requests().await.unwrap().into_iter().filter(|r| r.url.path() == "/me/messages").collect();
+            assert_eq!(listed.len(), 1);
+            let query: HashMap<String, String> = listed[0].url.query_pairs().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+            let order = query.get("$orderby").map(String::as_str).unwrap_or_default();
+            let filter = query.get("$filter").map(String::as_str).unwrap_or_default();
+            assert_eq!(order, "receivedDateTime desc");
+            assert!(filter.starts_with("receivedDateTime ge "), "Graph refuses a sort on a property the filter does not lead with: {}", filter);
+            assert!(filter.ends_with("and conversationId eq 'AAQk-thread'"), "{}", filter);
+        }
+
+        #[tokio::test]
         async fn mail_delta_walks_pages_keeps_the_delta_link_and_restarts_when_it_expires() {
             let server = MockServer::start().await;
             let inbox = "/me/mailFolders/inbox/messages/delta";
@@ -2077,10 +2340,10 @@ mod tests {
             assert_eq!(bodies(&server, "POST", &format!("{}/markChatReadForUser", chat)).await, vec![serde_json::json!({ "user": { "id": "u-me", "tenantId": "t1" } })]);
             provider.mark_read(&auth, "mail:conv-1", "AAMk-1", false).await.unwrap();
             assert_eq!(bodies(&server, "PATCH", "/me/messages/AAMk-1").await, vec![serde_json::json!({ "isRead": false })]);
-            let answered = provider.put_calendar_response(&auth, "cal", "AAMkAGI2-ev-1", "accepted").await.unwrap();
+            let answered = provider.put_calendar_response(&auth, "cal", "AAMkAGI2-ev-1", "accepted", Some("Ser frem til det"), None).await.unwrap();
             assert_eq!(answered.response_status.as_deref(), Some("accepted"));
-            assert_eq!(bodies(&server, "POST", "/me/events/AAMkAGI2-ev-1/accept").await, vec![serde_json::json!({ "sendResponse": true })]);
-            assert!(provider.put_calendar_response(&auth, "cal", "AAMkAGI2-ev-1", "maybe").await.is_err());
+            assert_eq!(bodies(&server, "POST", "/me/events/AAMkAGI2-ev-1/accept").await, vec![serde_json::json!({ "sendResponse": true, "comment": "Ser frem til det" })]);
+            assert!(provider.put_calendar_response(&auth, "cal", "AAMkAGI2-ev-1", "maybe", None, None).await.is_err());
         }
 
         #[tokio::test]

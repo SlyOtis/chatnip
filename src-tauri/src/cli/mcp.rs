@@ -4,11 +4,89 @@ use std::io::{BufRead, Write};
 use std::sync::{Arc, Mutex};
 
 pub const DEFAULT_PROTOCOL: &str = "2026-07-28";
+const PAGE_MIME: &str = "text/html;profile=mcp-app";
+const STEPS_TOOL: &str = "steps";
+const RUN_PAGE: &str = "run";
+const PAGE: &str = include_str!("page.html");
 const CAREFUL: &str = " It changes data or reaches other people; confirm with the user before calling it.";
+
+struct Run {
+    tool: String,
+    arguments: Value,
+    status: &'static str,
+    started_at: String,
+    ended_at: Option<String>,
+    steps: Vec<Value>,
+}
+
+fn run_state() -> &'static Mutex<Option<Run>> {
+    static RUN: std::sync::OnceLock<Mutex<Option<Run>>> = std::sync::OnceLock::new();
+    RUN.get_or_init(|| Mutex::new(None))
+}
+
+fn now() -> String {
+    chrono::Utc::now().to_rfc3339()
+}
+
+fn begin(tool: &str, arguments: &Value) {
+    *run_state().lock().expect("mcp run") = Some(Run { tool: tool.to_string(), arguments: arguments.clone(), status: "running", started_at: now(), ended_at: None, steps: Vec::new() });
+}
+
+fn record(progress: u64, message: &str) {
+    let mut state = run_state().lock().expect("mcp run");
+    let Some(run) = state.as_mut() else { return };
+    let at = now();
+    for step in run.steps.iter_mut().filter(|s| s["status"] == "running") {
+        step["status"] = json!("done");
+        step["ended_at"] = json!(at);
+    }
+    if let Some(step) = run.steps.iter_mut().find(|s| s["id"] == json!(progress.to_string())) {
+        step["label"] = json!(message);
+        step["status"] = json!("running");
+        step["ended_at"] = Value::Null;
+        return;
+    }
+    run.steps.push(json!({ "id": progress.to_string(), "label": message, "status": "running", "started_at": at }));
+}
+
+fn end(failed: bool) {
+    let mut state = run_state().lock().expect("mcp run");
+    let Some(run) = state.as_mut() else { return };
+    let at = now();
+    for step in run.steps.iter_mut().filter(|s| s["status"] == "running") {
+        step["status"] = json!(if failed { "failed" } else { "done" });
+        step["ended_at"] = json!(at);
+    }
+    run.status = if failed { "failed" } else { "done" };
+    run.ended_at = Some(at);
+}
+
+fn current() -> Value {
+    match run_state().lock().expect("mcp run").as_ref() {
+        Some(run) => json!({ "tool": run.tool, "arguments": run.arguments, "status": run.status, "started_at": run.started_at, "ended_at": run.ended_at, "steps": run.steps }),
+        None => json!({ "tool": "", "status": "waiting", "steps": [] }),
+    }
+}
+
+fn page_uri(name: &str) -> String {
+    format!("ui://{}/{}", super::plugin::NAME, name)
+}
+
+fn page_meta() -> Value {
+    json!({ "ui": { "prefersBorder": false } })
+}
+
+fn page_html() -> String {
+    PAGE.replace("__NAME__", super::plugin::NAME).replace("__VERSION__", env!("CARGO_PKG_VERSION"))
+}
+
+pub fn resources() -> Vec<Value> {
+    vec![json!({ "uri": page_uri(RUN_PAGE), "name": RUN_PAGE, "title": format!("{} {}", super::plugin::NAME, RUN_PAGE), "mimeType": PAGE_MIME, "_meta": page_meta() })]
+}
 const INSTRUCTIONS: &str = "Chatnip is the user's own unified inbox for Outlook, Teams, Gmail, Slack, IMAP and calendars on this Mac. Reach for these tools to read, search or summarise the user's mail and chats, look up people, work with cases, tags, drafts, reminders and signatures, or send a reply. Tools are named <resource>_<verb>; get reads, create adds, update changes, delete removes. Anything that sends or deletes asks the user first.";
 
 pub fn tools() -> Vec<Value> {
-    COMMANDS
+    let mut tools: Vec<Value> = COMMANDS
         .iter()
         .map(|spec| {
             let mut description = format!("{}. Example: {}", registry::summary(spec), registry::example(spec));
@@ -20,20 +98,30 @@ pub fn tools() -> Vec<Value> {
                 "title": registry::summary(spec),
                 "description": description,
                 "inputSchema": registry::input_schema(spec),
-                "outputSchema": { "type": "object" },
+                "outputSchema": registry::output_schema(spec),
                 "annotations": {
                     "readOnlyHint": registry::reads_only(spec),
                     "destructiveHint": registry::destructive(spec),
                     "idempotentHint": registry::idempotent(spec),
                     "openWorldHint": registry::reaches_people(spec),
                 },
+                "_meta": { "ui": { "resourceUri": page_uri(RUN_PAGE) } },
             });
             if registry::destructive(spec) || registry::reaches_people(spec) {
-                tool["_meta"] = json!({ "anthropic/requiresUserInteraction": true });
+                tool["_meta"]["anthropic/requiresUserInteraction"] = json!(true);
             }
             tool
         })
-        .collect()
+        .collect();
+    tools.push(json!({
+        "name": STEPS_TOOL,
+        "title": "The steps of the running tool call",
+        "description": "The steps of the tool call running now, for the run page",
+        "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+        "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false },
+        "_meta": { "ui": { "visibility": ["app"] } },
+    }));
+    tools
 }
 
 fn text(body: String, error: bool) -> Value {
@@ -57,10 +145,14 @@ fn structured(body: String) -> Value {
 
 fn call(params: &Value, report: &dyn Fn(u64, u64, &str)) -> Value {
     let name = params["name"].as_str().unwrap_or_default();
+    if name == STEPS_TOOL {
+        return structured(current().to_string());
+    }
     let Some(spec) = registry::find_tool(name) else {
         return text(format!("no tool is called {}; tools/list names them", name), true);
     };
     let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+    begin(name, &arguments);
     let exe = match super::plugin::executable() {
         Ok(exe) => exe,
         Err(e) => return text(e, true),
@@ -88,17 +180,23 @@ fn call(params: &Value, report: &dyn Fn(u64, u64, &str)) -> Value {
     if let Some(stderr) = child.stderr.take() {
         for line in std::io::BufReader::new(stderr).lines().map_while(Result::ok) {
             match line.strip_prefix("step ").and_then(|s| serde_json::from_str::<Value>(s).ok()) {
-                Some(step) => report(step["progress"].as_u64().unwrap_or(0), step["total"].as_u64().unwrap_or(0), step["message"].as_str().unwrap_or_default()),
+                Some(step) => {
+                    let (progress, total, message) = (step["progress"].as_u64().unwrap_or(0), step["total"].as_u64().unwrap_or(0), step["message"].as_str().unwrap_or_default());
+                    record(progress, message);
+                    report(progress, total, message);
+                }
                 None => errors.push(line),
             }
         }
     }
     let body = reader.join().unwrap_or_default();
-    match child.wait() {
+    let result = match child.wait() {
         Ok(status) if status.success() => structured(body.trim().to_string()),
         Ok(_) => text(errors.join("\n").trim().trim_start_matches('✗').trim().to_string(), true),
         Err(e) => text(format!("chatnip did not finish: {}", e), true),
-    }
+    };
+    end(result["isError"] == json!(true));
+    result
 }
 
 pub fn progress(request: &Value, step: u64, total: u64, message: &str) -> Option<Value> {
@@ -115,11 +213,21 @@ pub fn answer(request: &Value, report: &dyn Fn(u64, u64, &str)) -> Option<Value>
     let body = match method {
         "initialize" => {
             let protocol = request["params"]["protocolVersion"].as_str().unwrap_or(DEFAULT_PROTOCOL);
-            json!({ "result": { "protocolVersion": protocol, "capabilities": { "tools": {} }, "serverInfo": { "name": super::plugin::NAME, "version": env!("CARGO_PKG_VERSION") }, "instructions": INSTRUCTIONS } })
+            json!({ "result": { "protocolVersion": protocol, "capabilities": { "tools": {}, "resources": {} }, "serverInfo": { "name": super::plugin::NAME, "version": env!("CARGO_PKG_VERSION") }, "instructions": INSTRUCTIONS } })
         }
         "ping" => json!({ "result": {} }),
         "tools/list" => json!({ "result": { "tools": tools() } }),
         "tools/call" => json!({ "result": call(&request["params"], report) }),
+        "resources/list" => json!({ "result": { "resources": resources() } }),
+        "resources/templates/list" => json!({ "result": { "resourceTemplates": [] } }),
+        "resources/read" => {
+            let uri = request["params"]["uri"].as_str().unwrap_or_default();
+            if uri == page_uri(RUN_PAGE) {
+                json!({ "result": { "contents": [{ "uri": uri, "mimeType": PAGE_MIME, "text": page_html(), "_meta": page_meta() }] } })
+            } else {
+                json!({ "error": { "code": -32002, "message": format!("no resource is {}", uri) } })
+            }
+        }
         other => json!({ "error": { "code": -32601, "message": format!("method not found: {}", other) } }),
     };
     let mut body = body;
@@ -190,19 +298,49 @@ mod tests {
     #[test]
     fn every_command_is_a_tool_named_by_its_path_with_annotations() {
         let tools = tools();
-        assert_eq!(tools.len(), COMMANDS.len());
+        assert_eq!(tools.len(), COMMANDS.len() + 1);
         let conversations = tools.iter().find(|t| t["name"] == "conversations_get").unwrap();
         assert_eq!(conversations["inputSchema"]["type"], "object");
+        assert_eq!(conversations["outputSchema"]["type"], "object");
         assert_eq!(conversations["annotations"]["readOnlyHint"], true);
+        assert_eq!(conversations["_meta"]["ui"]["resourceUri"], "ui://chatnip/run");
         assert!(!conversations["description"].as_str().unwrap().contains("confirm"));
         let send = tools.iter().find(|t| t["name"] == "message_create").unwrap();
         assert!(send["description"].as_str().unwrap().contains("confirm with the user"));
         assert_eq!(send["_meta"]["anthropic/requiresUserInteraction"], true);
+        assert_eq!(send["_meta"]["ui"]["resourceUri"], "ui://chatnip/run");
         let delete = tools.iter().find(|t| t["name"] == "draft_delete").unwrap();
         assert_eq!(delete["annotations"]["destructiveHint"], true);
+        let steps = tools.iter().find(|t| t["name"] == STEPS_TOOL).unwrap();
+        assert_eq!(steps["_meta"]["ui"]["visibility"], json!(["app"]));
         assert!(tools.iter().all(|t| t["name"].as_str().unwrap().len() < 128 && t["name"].as_str().unwrap().chars().all(|c| c.is_ascii_alphanumeric() || c == '_')));
         let list = answer(&json!({ "id": 3, "method": "tools/list" }), &|_, _, _| {}).unwrap();
-        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), COMMANDS.len());
+        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), COMMANDS.len() + 1);
+    }
+
+    #[test]
+    fn the_run_page_is_served_as_a_resource_and_the_steps_tool_reads_the_run() {
+        let init = answer(&json!({ "id": 1, "method": "initialize" }), &|_, _, _| {}).unwrap();
+        assert!(init["result"]["capabilities"].get("resources").is_some());
+        let list = answer(&json!({ "id": 2, "method": "resources/list" }), &|_, _, _| {}).unwrap();
+        assert_eq!(list["result"]["resources"][0]["uri"], "ui://chatnip/run");
+        assert_eq!(list["result"]["resources"][0]["mimeType"], PAGE_MIME);
+        let read = answer(&json!({ "id": 3, "method": "resources/read", "params": { "uri": "ui://chatnip/run" } }), &|_, _, _| {}).unwrap();
+        let html = read["result"]["contents"][0]["text"].as_str().unwrap();
+        assert!(html.contains("<title>chatnip run</title>") && html.contains(env!("CARGO_PKG_VERSION")) && !html.contains("__NAME__"));
+        assert_eq!(answer(&json!({ "id": 4, "method": "resources/read", "params": { "uri": "ui://chatnip/none" } }), &|_, _, _| {}).unwrap()["error"]["code"], -32002);
+        assert_eq!(answer(&json!({ "id": 5, "method": "resources/templates/list" }), &|_, _, _| {}).unwrap()["result"]["resourceTemplates"], json!([]));
+        begin("conversations_get", &json!({}));
+        record(0, "reading the inbox");
+        record(1, "done");
+        end(false);
+        let run = current();
+        assert_eq!(run["tool"], "conversations_get");
+        assert_eq!(run["status"], "done");
+        assert_eq!(run["steps"][0]["status"], "done");
+        assert_eq!(run["steps"][1]["label"], "done");
+        let steps = answer(&json!({ "id": 6, "method": "tools/call", "params": { "name": STEPS_TOOL } }), &|_, _, _| {}).unwrap();
+        assert_eq!(steps["result"]["structuredContent"]["tool"], "conversations_get");
     }
 
     #[test]
@@ -217,7 +355,7 @@ mod tests {
     #[test]
     fn notifications_get_no_answer_and_unknown_methods_an_error() {
         assert!(answer(&json!({ "method": "notifications/initialized" }), &|_, _, _| {}).is_none());
-        let reply = answer(&json!({ "id": 4, "method": "resources/list" }), &|_, _, _| {}).unwrap();
+        let reply = answer(&json!({ "id": 4, "method": "prompts/list" }), &|_, _, _| {}).unwrap();
         assert_eq!(reply["error"]["code"], -32601);
         let unknown = answer(&json!({ "id": 5, "method": "tools/call", "params": { "name": "nope" } }), &|_, _, _| {}).unwrap();
         assert_eq!(unknown["result"]["isError"], true);

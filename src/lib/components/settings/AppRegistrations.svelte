@@ -93,10 +93,6 @@
 {/snippet}
 
 <div>
-  <p class="max-w-[64ch] py-3 text-[13px] leading-5 text-ink-2">
-    {t('settings.registrations.intro')}
-  </p>
-
   {#if failure}
     <p class="border-b border-line py-2 text-[13px] text-error-500">{failure}</p>
   {/if}
@@ -111,7 +107,6 @@
         <span class="ml-auto shrink-0 font-mono text-[11px] {setup.ready ? 'text-success-500' : 'text-ink-3'}">{setup.ready ? t('settings.registrations.registered') : t('settings.registrations.needsClientId')}</span>
         <IconButton size="sm" icon="lucide:external-link" label={t('settings.registrations.openConsole', { name: info.name })} onclick={() => openUrl(setup.console_url)} />
       </header>
-      <p class="pb-1 text-[12.5px] text-ink-3">{t(info.guide)}</p>
 
       {@render field(info.id, t('settings.registrations.clientId'), t('settings.registrations.clientIdHint'), false, t('settings.registrations.empty'))}
       {@render field(info.secret, t('settings.registrations.clientSecret'), t(info.secretHint), true)}
@@ -122,21 +117,10 @@
 
       {#if setup.provider_type === 'microsoft'}
         {@render field('microsoft.tenant', t('settings.registrations.tenant'), t('settings.registrations.tenantHint'), false, 'organizations')}
-        <Row label={t('settings.registrations.teamsChannels')} hint={t('settings.registrations.teamsChannelsHint', { scopes: setup.admin_scopes.join(', ') })}>
+        <Row label={t('settings.registrations.teamsChannels')} hint={t('settings.registrations.teamsChannelsHint')}>
           <Switch label={t('settings.registrations.readTeamsChannels')} checked={settings['microsoft.admin_scopes'] === 'true'} onchange={(on) => save('microsoft.admin_scopes', on ? 'true' : 'false')} />
         </Row>
       {/if}
-
-      <Row label={t('settings.registrations.redirect')} hint={t('settings.registrations.redirectHint')}>
-        <span class="font-mono text-[12px] text-ink-2 selectable">{setup.redirect_uri}</span>
-        <IconButton size="sm" icon={copied === `${setup.provider_type}-redirect` ? 'lucide:check' : 'lucide:copy'} label={t('settings.registrations.copyRedirect')} onclick={() => copy(`${setup.provider_type}-redirect`, setup.redirect_uri)} />
-      </Row>
-
-      <Row label={t('settings.registrations.permissions')} hint={setup.provider_type === 'slack' ? t('settings.registrations.slackScopes') : t('settings.registrations.delegated')}>
-        <p class="max-w-[48ch] font-mono text-[11.5px] leading-5 text-ink-2 selectable">
-          {setup.scopes.map((s) => s.replace('https://www.googleapis.com/auth/', '')).join(' · ')}{#if setup.admin_scopes.length} · <span class="text-signal">{t('settings.registrations.administratorScopes', { scopes: setup.admin_scopes.join(' · ') })}</span>{/if}
-        </p>
-      </Row>
 
       {#if setup.provider_type === 'microsoft'}
         <Row label={t('settings.registrations.approval')} hint={t('settings.registrations.approvalHint')}>

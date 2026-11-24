@@ -32,7 +32,7 @@
   }
 </script>
 
-<button {type} data-testid={testid} aria-label={children ? undefined : title} onmouseenter={(e) => title && showTooltip(e.currentTarget, keys ? `${title} · ${keys}` : title)} class="{base} {sizes[size]} {variants[variant]} {className}" disabled={disabled || busy} aria-busy={busy} {onclick}>
+<button {type} data-testid={testid} aria-label={children ? undefined : title} onmouseenter={(e) => showTooltip(e.currentTarget, title ? (keys ? `${title} · ${keys}` : title) : (e.currentTarget.textContent ?? '').replace(/\s+/g, ' ').trim())} class="{base} {sizes[size]} {variants[variant]} {className}" disabled={disabled || busy} aria-busy={busy} {onclick}>
   {#if icon}
     <Icon icon={busy ? 'lucide:loader-circle' : icon} class="text-[15px] {busy ? 'animate-spin' : ''}" />
   {/if}

@@ -41,10 +41,17 @@ fn param<'a>(params: &'a [&'a str], name: &str) -> Option<&'a str> {
 fn parse_time(value: &str, params: &[&str]) -> Option<(DateTime<Utc>, bool)> {
     if param(params, "VALUE") == Some("DATE") || (value.len() == 8 && value.chars().all(|c| c.is_ascii_digit())) {
         let date = NaiveDate::parse_from_str(value, "%Y%m%d").ok()?;
-        return Some((Utc.from_utc_datetime(&date.and_hms_opt(0, 0, 0)?), true));
+        return Some((crate::models::event::local_date_start(date), true));
     }
     let naive = NaiveDateTime::parse_from_str(value.trim_end_matches('Z'), "%Y%m%dT%H%M%S").ok()?;
-    Some((Utc.from_utc_datetime(&naive), false))
+    if value.ends_with('Z') {
+        return Some((Utc.from_utc_datetime(&naive), false));
+    }
+    let zone = param(params, "TZID").and_then(|z| z.parse::<chrono_tz::Tz>().ok());
+    match zone {
+        Some(tz) => Some((tz.from_local_datetime(&naive).single().or_else(|| tz.from_local_datetime(&naive).earliest())?.with_timezone(&Utc), false)),
+        None => Some((Utc.from_utc_datetime(&naive), false)),
+    }
 }
 
 pub fn parse_ics(ics: &str) -> Vec<Invite> {
@@ -122,6 +129,10 @@ fn meeting_body() -> &'static regex::Regex {
     RE.get_or_init(|| regex::Regex::new(r"(?i)(microsoft teams[- ](meeting|møte)|join the meeting now|bli med i møtet( nå)?|join with google meet|bli med med google meet|join zoom meeting|meeting id|møte-id|passcode|passord:)").expect("meeting body regex"))
 }
 
+pub fn join_url(text: &str) -> Option<String> {
+    join_link().find(text).map(|m| m.as_str().trim_end_matches(['.', ',', ')']).to_string())
+}
+
 fn provider_of(url: &str) -> &'static str {
     let lower = url.to_lowercase();
     if lower.contains("teams.") {
@@ -139,7 +150,7 @@ fn provider_of(url: &str) -> &'static str {
 
 pub fn recognise_invite(subject: &str, text: &str, event: Option<&serde_json::Value>) -> InviteGuess {
     let field = |v: &serde_json::Value, k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
-    let link = join_link().find(text).map(|m| m.as_str().trim_end_matches(['.', ',', ')']).to_string());
+    let link = join_url(text);
     if let Some(event) = event.filter(|e| e.get("starts_at").and_then(|v| v.as_str()).is_some()) {
         return InviteGuess {
             confidence: 1.0,
@@ -230,5 +241,17 @@ mod tests {
         assert_eq!(invites[1].description.as_deref(), Some("Linje 1\nLinje 2"));
         assert_eq!(invites[1].status.as_deref(), Some("CANCELLED"));
         assert!(invites[1].end.is_none());
+    }
+
+    #[test]
+    fn a_tzid_start_is_read_in_its_own_zone() {
+        let ics = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART;TZID=Europe/Oslo:20260715T090000\r\nDTEND;TZID=America/New_York:20260715T090000\r\nSUMMARY:Spredt\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nDTSTART:20260715T090000\r\nSUMMARY:Naken\r\nEND:VEVENT\r\nEND:VCALENDAR";
+        let invites = parse_ics(ics);
+        assert_eq!(invites[0].start.to_rfc3339(), "2026-07-15T07:00:00+00:00");
+        assert_eq!(invites[0].end.unwrap().to_rfc3339(), "2026-07-15T13:00:00+00:00");
+        assert_eq!(invites[0].tzid.as_deref(), Some("Europe/Oslo"));
+        assert_eq!(invites[1].start.to_rfc3339(), "2026-07-15T09:00:00+00:00");
+        let day = parse_ics("BEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20261224\r\nSUMMARY:Jul\r\nEND:VEVENT");
+        assert_eq!(day[0].start, crate::models::event::local_date_start(NaiveDate::from_ymd_opt(2026, 12, 24).unwrap()));
     }
 }

@@ -8,6 +8,7 @@ import type {
   ProvidersResponse,
   UsersResponse,
   CaseFile,
+  MockMode,
   WorkspaceEmoji,
 } from './types'
 import {loadWorkspaceEmoji, putWorkspaceEmoji} from '$lib/emoji'
@@ -18,7 +19,7 @@ import {
   messagesStore,
   conversationHref
 } from './conversations'
-import {providersStore, connectionConnected, connectionFailed} from './providers'
+import {providersStore, mockModeStore, connectionConnected, connectionFailed} from './providers'
 import {usersStore} from './users'
 import {profileStore} from './profile'
 import {loadTags, loadObjectTags} from './tags'
@@ -34,7 +35,7 @@ import type {PresenceUpdate, TypingUpdate} from './types'
 export {
   conversationsStore, conversationsById, conversationStore, messagesStore, pinnedStore, loadPinned, putPin, conversationHref, mergedHref
 } from './conversations'
-export {providersStore, connectionStore, connectionWaiting, connectionConnected, connectionFailed, connectionReset, putAccountUsed} from './providers'
+export {providersStore, mockModeStore, connectionStore, connectionWaiting, connectionConnected, connectionFailed, connectionReset, putAccountUsed} from './providers'
 export type {ConnectionState, ConnectionPhase} from './providers'
 export {usersStore} from './users'
 export {presenceStore, updatePresence, getPresence, typingStore, requestPresence} from './presence'
@@ -45,10 +46,21 @@ export {sortPreferenceStore, unreadOnlyStore, sidebarSectionsStore} from './side
 export {tagRecordsStore, splitsStore, tagsStore, loadTags, tagColor, objectTagsStore, loadObjectTags, tagIdsOn, toggleObjectTag, tagTone, TAG_COLOURS, OBJECT_ORDER, OBJECT_ICONS, groupTagged} from './tags'
 export {peopleStore, peopleById, loadPeople, personInitials, myUserIds, isMine, identityLabel, identityInput, mergeCandidates} from './people'
 export {groupsStore, groupsById, loadGroups, readStore, readIds, composerOpen} from './groups'
-export {casesStore, casesById, loadCases, casePickerStore, openCasePicker, closeCasePicker} from './cases'
-export {chatsStore, loadChats, newChatStore, openNewChat, closeNewChat, putChatMode, putChatView, putChatViewSettings, chatDetailsStore, openChatDetails, closeChatDetails} from './chats'
+export {casesStore, casesById, loadCases, openCasePicker} from './cases'
+export {chatsStore, loadChats, openNewChat, putChatMode, putChatView, putChatViewSettings, openChatDetails} from './chats'
 export type {SortPreference} from './sidebar'
 export {api}
+
+export async function loadMockMode(): Promise<MockMode | null> {
+  try {
+    const mode = await api.getMockMode()
+    mockModeStore.set(mode)
+    return mode
+  } catch {
+    mockModeStore.set(null)
+    return null
+  }
+}
 
 export async function initStores() {
   profileStore.update(state => ({...state, is_loading: true}))

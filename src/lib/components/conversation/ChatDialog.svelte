@@ -1,16 +1,15 @@
 <script lang="ts">
   import { conversationHref } from '$lib/tauri/conversations'
-  import {  } from '$lib/tauri/conversations'
   import Icon from '@iconify/svelte'
-  import { goto } from '$app/navigation'
-  import { api, conversationStore, conversationsStore, chatDetailsStore, closeChatDetails, putChatMode, readStore, peopleStore, myUserIds } from '$lib/tauri'
-  import { putDetailsOpen } from '$lib/tauri/profile'
+  import { onMount } from 'svelte'
+  import { api, conversationStore, conversationsStore, putChatMode, readStore, peopleStore, myUserIds } from '$lib/tauri'
   import { CHAT_MODES, NOTIFY_LEVELS } from '$lib/tauri/chats'
   import type { Conversation, LocalField, Tag } from '$lib/tauri/types'
   import { chatAvatar } from '$lib/avatar'
-  import { mergedItems, openTag, rowModel } from '$lib/inbox'
+  import { mergedItems, rowModel } from '$lib/inbox'
   import { objectTagsStore, tagIdsOn, tagRecordsStore, toggleObjectTag } from '$lib/tauri/tags'
   import { boxOf, type Box } from '$lib/popover'
+  import { navigateMain } from '$lib/dialog'
   import { modalsShow } from '$lib/modals'
   import { Avatar, Button, ColourSwatch, Field, IconButton, Segmented, Sheet, Switch, TagMark, TagPicker } from '$lib/components/ui'
   import ConversationInfo from './details/ConversationInfo.svelte'
@@ -19,9 +18,16 @@
   import { conversationKey } from '$lib/appearance'
   import { t } from '$lib/i18n.svelte'
 
-  const conversation = $derived<Conversation | null>($chatDetailsStore ? (($conversationStore.data?.id === $chatDetailsStore ? $conversationStore.data : null) ?? $conversationsStore.data.find((c) => c.id === $chatDetailsStore) ?? null) : null)
+  interface Props {
+    conversation_id: string
+    onclose: () => void
+  }
+
+  let { conversation_id, onclose }: Props = $props()
+
+  const conversation = $derived<Conversation | null>(($conversationStore.data?.id === conversation_id ? $conversationStore.data : null) ?? $conversationsStore.data.find((c) => c.id === conversation_id) ?? null)
   const local = $derived(conversation?.overrides ?? {})
-  const group = $derived($chatDetailsStore ? ($mergedItems.get($chatDetailsStore) ?? null) : null)
+  const group = $derived($mergedItems.get(conversation_id) ?? null)
   const shown = $derived(group ? rowModel(group, $peopleStore, $myUserIds) : null)
   const avatar = $derived(conversation ? (shown?.avatar ?? chatAvatar(conversation, $peopleStore, $myUserIds)) : null)
   const title = $derived(shown?.title ?? conversation?.name ?? '')
@@ -52,8 +58,8 @@
     note = null
   })
 
-  $effect(() => {
-    if (!$chatDetailsStore) seeded = null
+  onMount(() => {
+    if (!$conversationsStore.data.length) api.getConversations().then((list) => conversationsStore.set(list)).catch((error) => (failure = String(error)))
   })
 
   async function refresh(id: string) {
@@ -144,7 +150,7 @@
     run(async () => {
       const left = await api.deleteConversationMembership(current.id)
       if (!left) throw new Error(t('modals.channel.notLeft', { provider: provider?.name ?? '' }))
-      closeChatDetails()
+      onclose()
     })
   }
 
@@ -158,11 +164,16 @@
     })
   }
 
+  function openTagInMain(tagId: string) {
+    navigateMain({ kind: 'tag', tag_id: tagId })
+    onclose()
+  }
+
   function openDetails() {
     const id = conversation?.id
-    if (id && $conversationStore.data?.id !== id) goto(conversationHref(id))
-    putDetailsOpen(true)
-    closeChatDetails()
+    if (id) navigateMain({ kind: 'goto', path: conversationHref(id) })
+    navigateMain({ kind: 'details' })
+    onclose()
   }
 </script>
 
@@ -176,7 +187,7 @@
 {/snippet}
 
 {#if conversation && avatar}
-  <Sheet testid="chat-dialog" label={t('chats.details.title')} width="34rem" movable onclose={closeChatDetails}>
+  <Sheet testid="chat-dialog" label={t('chats.details.title')} width="34rem" movable {onclose}>
     <header class="glass sticky top-0 z-10 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4 border-b border-line px-5 pb-3 pt-2">
       <Avatar testid="chat-dialog-avatar" source={avatar} size="xl" label={t('chats.details.changePicture')} hint={t('chats.details.changePicture')} onclick={pickPicture} />
       <div class="flex min-w-0 flex-col gap-1">
@@ -253,7 +264,7 @@
             <div data-testid="chat-dialog-member-tags" class="flex flex-wrap items-center gap-1">
               <span class="mr-1 text-[12px] text-ink-3">{t('chats.details.fromChats')}</span>
               {#each memberTags as tag (tag.id)}
-                <button type="button" data-testid="chat-dialog-member-tag" data-tag={tag.id} class="inline-flex min-w-0 cursor-pointer items-center rounded-full bg-paper-3/60 px-2 py-px text-[11px] leading-4 hover:bg-paper-3" onclick={() => { openTag(tag.id); closeChatDetails() }}><TagMark {tag} size="xs" label ink="ink-2" /></button>
+                <button type="button" data-testid="chat-dialog-member-tag" data-tag={tag.id} class="inline-flex min-w-0 cursor-pointer items-center rounded-full bg-paper-3/60 px-2 py-px text-[11px] leading-4 hover:bg-paper-3" onclick={() => openTagInMain(tag.id)}><TagMark {tag} size="xs" label ink="ink-2" /></button>
               {/each}
             </div>
           {/if}
@@ -303,7 +314,7 @@
     </div>
     {#snippet footer()}
       {#if !group}<Button testid="chat-dialog-panel" icon="lucide:panel-right-open" onclick={openDetails}>{t('chats.details.moreInPanel')}</Button>{/if}
-      <Button testid="chat-dialog-close" class="ml-auto" onclick={closeChatDetails}>{t('common.close')}</Button>
+      <Button testid="chat-dialog-close" class="ml-auto" onclick={onclose}>{t('common.close')}</Button>
     {/snippet}
   </Sheet>
 {/if}

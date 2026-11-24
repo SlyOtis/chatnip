@@ -203,6 +203,5 @@ describe('postponed cases', () => {
     expect(searchModal).toContain('list.filter((command) => featureShown(command.id))')
     for (const source of [titleBar, messageMenu, inboxList]) expect(source).toMatch(/\{#if FEATURES\.cases\}\s*<(IconButton|MenuItem) icon="lucide:briefcase"/)
     expect(layout).toContain('if (FEATURES.cases) registerShortcut({')
-    expect(layout).toMatch(/\{#if FEATURES\.cases\}\s*<CasePicker \/>/)
   })
 })

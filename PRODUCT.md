@@ -4,7 +4,7 @@
 
 ## Platform
 
-macOS desktop (Tauri 2, WebKit webview)
+web
 
 ## Users
 

@@ -19,6 +19,7 @@ export default {
   'common.disconnect': 'Koble fra',
   'common.dismiss': 'Lukk',
   'common.done': 'Ferdig',
+  'common.complete': 'Fullfør',
   'common.edit': 'Rediger',
   'common.error': 'Feil',
   'common.hide': 'Skjul',

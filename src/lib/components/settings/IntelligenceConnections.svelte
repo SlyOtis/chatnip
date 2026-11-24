@@ -7,15 +7,20 @@
   import { openUrl } from '@tauri-apps/plugin-opener'
   import { api } from '$lib/tauri'
   import { SECRET_MARKER, type AiSetup, type IntelligenceConnection, type IntelligenceKind, type PullProgress } from '$lib/tauri/types'
-  import { claudeConnectionInput, configFields, emptyConfig, formatBytes, kindIcon, kindLabel, kinds, localConnection, missingModel, ollamaConnectionInput, ollamaStep, pullPercent } from '$lib/intelligence'
-  import { Button, Field, IconButton, MenuItem, Section, Select, Sheet, Switch } from '$lib/components/ui'
+  import { CLAUDE_ALIASES, claudeConnectionInput, formatBytes, kindIcon, kindLabel, kinds, localConnection, missingModel, ollamaConnectionInput, ollamaStep, pullPercent } from '$lib/intelligence'
+  import { Button, Field, IconButton, MenuItem } from '$lib/components/ui'
+  import { openDialog } from '$lib/dialog'
+  import type { OriginEditorProps, OriginEditorResult } from './OriginEditor.svelte'
   import { t } from '$lib/i18n.svelte'
 
   interface Props {
+    cards?: boolean
     onchange?: (connections: IntelligenceConnection[]) => void
   }
 
-  let { onchange }: Props = $props()
+  let { cards = false, onchange }: Props = $props()
+
+  const frame = $derived(cards ? 'group flex flex-col gap-3 rounded-[var(--radius-card)] bg-paper-2 p-4 shadow-[inset_0_0_0_1px_var(--line)]' : 'group flex flex-col gap-2 border-b border-line py-3 last:border-b-0')
 
   let setup = $state<AiSetup | null>(null)
   let connections = $state<IntelligenceConnection[]>([])
@@ -23,16 +28,13 @@
   let busy = $state<string | null>(null)
   let pulls = $state<Record<string, PullProgress>>({})
   let ollamaModel = $state('')
-  let ollamaOpen = $state(false)
+  let suggesting = $state<boolean | null>(null)
   let startFailure = $state<string | null>(null)
   let drafts = $state<Record<string, string>>({})
   let discovered = $state<Record<string, string[]>>({})
+  let failure = $state<string | null>(null)
   let picking = $state(false)
   let addButton = $state<HTMLDivElement | null>(null)
-  let editing = $state<{ id: string | null; kind: IntelligenceKind; name: string; config: Record<string, string>; is_default: boolean } | null>(null)
-  let sealed = $state<Set<string>>(new Set())
-  let saving = $state(false)
-  let failure = $state<string | null>(null)
   let tests = $state<Record<string, string>>({})
   let testing = $state<Record<string, boolean>>({})
 
@@ -42,12 +44,10 @@
   const addable = $derived(kinds.filter((k) => k.kind !== 'claude_cli' && k.kind !== 'ollama'))
   const step = $derived(setup ? ollamaStep(setup.ollama) : null)
   const installed = $derived(setup?.ollama.models ?? [])
-  const ollamaOptions = $derived(installed.map((m) => ({ value: m.name, label: `${m.name}${m.size_bytes ? ` · ${formatBytes(m.size_bytes)}` : ''}`, mono: true })))
   const ollamaHint = $derived(ollama?.config.model ? t('settings.ai.modelMissing', { model: ollama.config.model }) : t('settings.ai.modelUnset'))
   const ollamaNeeds = $derived(!!ollama && !!setup?.ollama.running && missingModel(ollama.config.model, installed.map((m) => m.name)))
-  const claudeFallback = $derived(setup?.claude_model || (setup?.claude.model ? t('settings.ai.cliDefaultModel', { model: setup.claude.model }) : t('settings.ai.cliDefault')))
 
-  async function refresh(rediscover = false) {
+  export async function refresh(rediscover = false) {
     checking = true
     failure = null
     try {
@@ -138,36 +138,15 @@
     })
   }
 
-  function startAdd(kind: IntelligenceKind) {
+  async function startAdd(kind: IntelligenceKind) {
     picking = false
-    sealed = new Set()
-    editing = { id: null, kind, name: kindLabel(kind), config: emptyConfig(kind), is_default: connections.length === 0 }
+    const result = await openDialog<OriginEditorResult, OriginEditorProps>('origin-editor', { connection_id: null, kind }, { width: 512, height: 520, label: t('settings.origins.new', { kind: kindLabel(kind) }) })
+    if (result) await refresh()
   }
 
-  function startEdit(connection: IntelligenceConnection) {
-    sealed = new Set(Object.entries(connection.config).filter(([, value]) => value === SECRET_MARKER).map(([key]) => key))
-    const config = Object.fromEntries(Object.entries(connection.config).map(([key, value]) => [key, value === SECRET_MARKER ? '' : value]))
-    editing = { id: connection.id, kind: connection.kind, name: connection.name, config: { ...emptyConfig(connection.kind), ...config }, is_default: connection.is_default }
-  }
-
-  async function save() {
-    if (!editing || saving) return
-    saving = true
-    failure = null
-    try {
-      if (editing.id) {
-        const config = Object.fromEntries(Object.entries(editing.config).map(([key, value]) => [key, !value && sealed.has(key) ? SECRET_MARKER : value]))
-        await api.putIntelligenceConnection({ connection_id: editing.id, name: editing.name.trim(), config, is_default: editing.is_default })
-      } else {
-        await api.postIntelligenceConnection({ kind: editing.kind, name: editing.name.trim(), config: editing.config, is_default: editing.is_default })
-      }
-      await refresh()
-      editing = null
-    } catch (error) {
-      failure = String(error)
-    } finally {
-      saving = false
-    }
+  async function startEdit(connection: IntelligenceConnection) {
+    const result = await openDialog<OriginEditorResult, OriginEditorProps>('origin-editor', { connection_id: connection.id, kind: connection.kind }, { width: 512, height: 520, label: t('settings.origins.edit') })
+    if (result) await refresh()
   }
 
   function remove(connection: IntelligenceConnection) {
@@ -190,9 +169,6 @@
     }
   }
 
-  function keydown(e: KeyboardEvent) {
-    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save()
-  }
 </script>
 
 {#snippet dot(tone: Light)}
@@ -200,7 +176,7 @@
 {/snippet}
 
 {#snippet tools(connection: IntelligenceConnection, local: boolean)}
-  <div class="flex items-center gap-1 pl-3 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+  <div class="flex items-center gap-1 pl-3">
     <IconButton size="sm" icon="lucide:activity" label={t('common.test')} busy={testing[connection.id]} onclick={() => test(connection)} />
     <IconButton size="sm" icon="lucide:pencil" label={t('common.edit')} onclick={() => startEdit(connection)} />
     {#if !connection.is_default}
@@ -247,47 +223,54 @@
   {/if}
 {/snippet}
 
-<Section id="ai.connection" title={t('settings.origins.title')} description={t('settings.origins.description')} total={others.length}>
-  {#snippet actions()}
-    <IconButton icon="lucide:refresh-cw" label={t('settings.ai.checkAgain')} size="sm" busy={checking} onclick={() => refresh(true)} />
-    <div class="relative" bind:this={addButton}>
-      <Button variant="primary" icon="lucide:plus" onclick={() => (picking = !picking)}>{t('settings.origins.add')}</Button>
-      {#if picking}
-        <div class="menu w-64" use:anchored={{ at: () => boxOf(addButton), onclose: () => (picking = false) }} role="menu">
-          {#each addable as kind (kind.kind)}
-            <MenuItem icon={kind.icon} onclick={() => startAdd(kind.kind)}>{kind.label}</MenuItem>
-          {/each}
+<div id="ai.connection" class={cards ? '' : 'py-7'}>
+  {#if !cards}
+    <div class="mb-3 flex items-end gap-4">
+      <div class="min-w-0 flex-1">
+        <h2 class="text-[15px] font-semibold tracking-tight text-ink">{t('settings.origins.title')}</h2>
+        <p class="mt-0.5 max-w-[68ch] text-[13.5px] leading-5 text-ink-3">{t('settings.origins.description')}</p>
+      </div>
+      <div class="flex shrink-0 items-center gap-1">
+        <IconButton icon="lucide:refresh-cw" label={t('settings.ai.checkAgain')} size="sm" busy={checking} onclick={() => refresh(true)} />
+        <div class="relative" bind:this={addButton}>
+          <Button variant="primary" icon="lucide:plus" onclick={() => (picking = !picking)}>{t('settings.origins.add')}</Button>
+          {#if picking}
+            <div class="menu w-64" use:anchored={{ at: () => boxOf(addButton), onclose: () => (picking = false) }} role="menu">
+              {#each addable as kind (kind.kind)}
+                <MenuItem icon={kind.icon} onclick={() => startAdd(kind.kind)}>{kind.label}</MenuItem>
+              {/each}
+            </div>
+          {/if}
         </div>
-      {/if}
+      </div>
     </div>
-  {/snippet}
-
-  {#snippet children(shown)}
+  {/if}
   {#if failure}
     <p class="mb-2 text-[13px] text-error-500">{failure}</p>
   {/if}
 
-  <ul class="mt-4 border-y border-line">
-    <li id="ai.claude" data-testid="ai-provider" data-kind="claude_cli" class="group flex flex-col gap-2 border-b border-line py-3">
+  <ul class={cards ? 'flex flex-col gap-3' : 'border-y border-line'}>
+    <li id="ai.claude" data-testid="ai-provider" data-kind="claude_cli" class={frame}>
       <div class="grid grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-3">
         <Icon icon={kindIcon('claude_cli')} class="text-[14px] text-ink-3" />
-        <div class="flex min-w-0 items-baseline gap-2">
-          <span class="flex items-center gap-1.5 text-[14px] font-medium text-ink">
+        <div class="flex min-w-0 items-center gap-2 leading-none">
+          <span class="flex shrink-0 items-center gap-1.5 text-[14px] font-medium leading-none text-ink">
             {@render dot(!setup?.claude.installed ? 'red' : !setup.claude.signed_in ? 'amber' : claude ? 'green' : 'grey')}
             Claude Code
           </span>
           {@render marker(claude)}
           {#if setup?.claude.installed}
-            <span class="truncate font-mono text-[12px] text-ink-3" title={setup.claude.binary ?? ''}>{t('settings.ai.found')}{setup.claude.version ? ` · ${setup.claude.version}` : ''}</span>
+            <span class="truncate font-mono text-[12px] leading-none text-ink-3" title={setup.claude.binary ?? ''}>{t('settings.ai.found')}{setup.claude.version ? ` · ${setup.claude.version}` : ''}</span>
           {/if}
         </div>
         {#if claude}
           {@render tools(claude, true)}
         {:else if setup?.claude.installed}
-          <Button size="sm" busy={busy === 'claude'} onclick={switchOnClaude}>{t('settings.ai.switchOn')}</Button>
+          <IconButton size="sm" icon="lucide:power" label={t('settings.ai.switchOn')} testid="claude-switch-on" busy={busy === 'claude'} onclick={switchOnClaude} />
         {/if}
       </div>
-      <div class="flex min-w-0 flex-col gap-2 pl-7">
+      <div class="flex min-w-0 flex-col gap-2">
+        <p class="max-w-[68ch] text-[13px] leading-5 text-ink-3">{kinds.find((k) => k.kind === 'claude_cli')?.summary}</p>
         {#if !setup}
           <p class="text-[13px] text-ink-3">{t('settings.ai.checking')}</p>
         {:else if !setup.claude.installed}
@@ -298,33 +281,45 @@
             {setup.claude.signed_in && setup.claude.account ? t('settings.ai.signedIn', { account: `${setup.claude.account}${setup.claude.plan ? ` · ${setup.claude.plan}` : ''}` }) : t('settings.ai.notSignedIn')}
           </p>
           {#if claude}
-            {@render typed(claude, claudeFallback)}
+            <ul id={claude.is_default ? 'ai.default-model' : undefined} data-testid="claude-model" class="flex flex-col gap-0.5" role="listbox" aria-label={t('settings.models.model')}>
+              {#each ['', ...modelOptions(claude).filter((option) => option !== (setup.claude_model || setup.claude.model))] as model (model)}
+                {@const chosen = (claude.config.model ?? '') === model}
+                <li>
+                  <button type="button" role="option" aria-selected={chosen} data-value={model} class="flex h-8 w-full items-center gap-2 rounded-[0.5rem] px-2 text-left {chosen ? 'bg-accent-soft text-ink' : 'text-ink-2 hover:bg-paper-3 hover:text-ink'}" onclick={() => chooseModel(claude, model)}>
+                    <Icon icon={chosen ? 'lucide:circle-check' : 'lucide:circle'} class="shrink-0 text-[14px] {chosen ? 'text-accent' : 'text-ink-3'}" />
+                    <span class="min-w-0 flex-1 truncate font-mono text-[12.5px]">{model ? (CLAUDE_ALIASES[model] ?? model) : (setup.claude_model || setup.claude.model || t('settings.origins.default'))}</span>
+                    {#if !model}<span class="shrink-0 font-mono text-[11px] text-ink-3">{t('settings.origins.default')}</span>{:else if CLAUDE_ALIASES[model]}<span class="shrink-0 font-mono text-[11px] text-ink-3">{model}</span>{/if}
+                  </button>
+                </li>
+              {/each}
+            </ul>
           {/if}
         {/if}
         {@render outcome(claude)}
       </div>
     </li>
 
-    <li id="ai.ollama" data-testid="ai-provider" data-kind="ollama" class="group flex flex-col gap-2 border-b border-line py-3">
+    <li id="ai.ollama" data-testid="ai-provider" data-kind="ollama" class={frame}>
       <div class="grid grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-3">
         <Icon icon={kindIcon('ollama')} class="text-[14px] text-ink-3" />
-        <div class="flex min-w-0 items-baseline gap-2">
-          <span class="flex items-center gap-1.5 text-[14px] font-medium text-ink">
+        <div class="flex min-w-0 items-center gap-2 leading-none">
+          <span class="flex shrink-0 items-center gap-1.5 text-[14px] font-medium leading-none text-ink">
             {@render dot(!setup?.ollama.running ? (step === 'install' ? 'grey' : 'red') : ollamaNeeds ? 'amber' : ollama ? 'green' : 'grey')}
             Ollama
           </span>
           {@render marker(ollama)}
           {#if setup?.ollama.running}
-            <span class="truncate font-mono text-[12px] text-ink-3">{t('settings.ai.running')} · {setup.ollama.version} · {setup.ollama.host}</span>
+            <span class="truncate font-mono text-[12px] leading-none text-ink-3">{t('settings.ai.running')} · {setup.ollama.version} · {setup.ollama.host}</span>
           {/if}
         </div>
         {#if ollama}
           {@render tools(ollama, true)}
         {:else if step === 'ready'}
-          <Button size="sm" busy={busy === 'ollama'} onclick={switchOnOllama}>{t('settings.ai.switchOn')}</Button>
+          <IconButton size="sm" icon="lucide:power" label={t('settings.ai.switchOn')} testid="ollama-switch-on" busy={busy === 'ollama'} onclick={switchOnOllama} />
         {/if}
       </div>
-      <div class="flex min-w-0 flex-col gap-2 pl-7">
+      <div class="flex min-w-0 flex-col gap-2">
+        <p class="max-w-[68ch] text-[13px] leading-5 text-ink-3">{kinds.find((k) => k.kind === 'ollama')?.summary}</p>
         {#if !setup}
           <p class="text-[13px] text-ink-3">{t('settings.ai.checking')}</p>
         {:else if step === 'install'}
@@ -340,20 +335,34 @@
           {#if installed.length === 0}
             <p class="text-[13px] text-ink-3">{t('settings.ai.noModels')}</p>
           {:else}
-            <div id={ollama?.is_default ? 'ai.default-model' : undefined} class="flex min-w-0 items-center gap-2">
-              <Select size="sm" class="w-[min(18rem,40vw)]" dialog="Ollama" testid="ollama-model" placeholder={ollamaHint} bind:open={ollamaOpen} value={ollama ? (ollama.config.model ?? '') : ollamaModel} options={ollamaOptions} onchange={(m) => ((ollamaModel = m), chooseModel(ollama, m))} />
-              {#if ollamaNeeds}
-                <IconButton size="sm" tone="warn" icon="lucide:triangle-alert" testid="ollama-model-needed" label={ollamaHint} onclick={() => (ollamaOpen = true)} />
-              {/if}
-            </div>
+            <ul id={ollama?.is_default ? 'ai.default-model' : undefined} data-testid="ollama-model" class="flex flex-col gap-0.5" role="listbox" aria-label={t('settings.models.model')}>
+              {#each installed as model (model.name)}
+                {@const chosen = (ollama ? (ollama.config.model ?? '') : ollamaModel) === model.name}
+                <li>
+                  <button type="button" role="option" aria-selected={chosen} data-value={model.name} class="flex h-8 w-full items-center gap-2 rounded-[0.5rem] px-2 text-left {chosen ? 'bg-accent-soft text-ink' : 'text-ink-2 hover:bg-paper-3 hover:text-ink'}" onclick={() => ((ollamaModel = model.name), chooseModel(ollama, model.name))}>
+                    <Icon icon={chosen ? 'lucide:circle-check' : 'lucide:circle'} class="shrink-0 text-[14px] {chosen ? 'text-accent' : 'text-ink-3'}" />
+                    <span class="min-w-0 flex-1 truncate font-mono text-[12.5px]">{model.name}</span>
+                    {#if model.size_bytes}<span class="shrink-0 font-mono text-[11px] text-ink-3">{formatBytes(model.size_bytes)}</span>{/if}
+                  </button>
+                </li>
+              {/each}
+            </ul>
+            {#if ollamaNeeds}
+              <p data-testid="ollama-model-needed" class="flex items-center gap-1.5 text-[12.5px] text-warn-600"><Icon icon="lucide:triangle-alert" class="shrink-0 text-[13px]" />{ollamaHint}</p>
+            {/if}
           {/if}
           {#if setup.suggestions.length}
-            <p class="pt-1 text-[12px] font-medium text-ink-3">{t('settings.ai.notInstalledPull')}</p>
-            <ul class="flex flex-col">
+            {@const open = suggesting ?? installed.length === 0}
+            <div class="flex items-center justify-between gap-3">
+              <p class="text-[12px] font-medium text-ink-3">{t('settings.ai.notInstalledPull')}</p>
+              <IconButton size="sm" icon={open ? 'lucide:chevron-up' : 'lucide:chevron-down'} label={t('settings.ai.notInstalledPull')} testid="ollama-suggestions-toggle" onclick={() => (suggesting = !open)} />
+            </div>
+            {#if open}
+            <ul class="flex flex-col gap-0.5">
               {#each setup.suggestions as suggestion (suggestion.name)}
                 {@const progress = pulls[suggestion.name]}
                 {@const percent = pullPercent(progress)}
-                <li class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 border-t border-line py-2 first:border-t-0">
+                <li class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 rounded-[0.5rem] px-2 py-1.5 hover:bg-paper-3">
                   <span class="flex min-w-0 flex-col">
                     <span class="flex items-baseline gap-2">
                       <span class="font-mono text-[12.5px] text-ink">{suggestion.name}</span>
@@ -372,79 +381,38 @@
                   {#if progress?.done && !progress.error}
                     <span class="flex items-center gap-1 text-[12px] text-ink-3"><Icon icon="lucide:check" class="text-[12px]" />{t('settings.ai.pulled')}</span>
                   {:else}
-                    <Button size="sm" icon="lucide:download" title={suggestion.command} disabled={!!progress && !progress.done} onclick={() => pull(suggestion.name)}>{t('settings.ai.pull')}</Button>
+                    <IconButton size="sm" icon="lucide:download" label={`${t('settings.ai.pull')} ${suggestion.name}`} disabled={!!progress && !progress.done} onclick={() => pull(suggestion.name)} />
                   {/if}
                 </li>
               {/each}
             </ul>
+            {/if}
           {/if}
         {/if}
         {@render outcome(ollama)}
       </div>
     </li>
 
-    {#each others.slice(0, shown) as connection (connection.id)}
-      <li data-testid="ai-provider" data-kind={connection.kind} class="group flex flex-col gap-2 border-b border-line py-3 last:border-b-0">
+    {#each others as connection (connection.id)}
+      <li data-testid="ai-provider" data-kind={connection.kind} class={frame}>
         <div class="grid grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-3">
           <Icon icon={kindIcon(connection.kind)} class="text-[14px] text-ink-3" />
-          <div class="flex min-w-0 items-baseline gap-2">
-            <span class="flex items-center gap-1.5 text-[14px] font-medium text-ink">
+          <div class="flex min-w-0 items-center gap-2 leading-none">
+            <span class="flex shrink-0 items-center gap-1.5 text-[14px] font-medium leading-none text-ink">
               {@render dot(connection.available ? 'green' : 'red')}
               {connection.name}
             </span>
             {@render marker(connection)}
-            <span class="truncate text-[13px] text-ink-3">{kindLabel(connection.kind)}{connection.detail ? ` · ${connection.detail}` : ''}</span>
+            <span class="truncate text-[13px] leading-none text-ink-3">{kindLabel(connection.kind)}{connection.detail ? ` · ${connection.detail}` : ''}</span>
           </div>
           {@render tools(connection, false)}
         </div>
-        <div class="flex min-w-0 flex-col gap-2 pl-7">
+        <div class="flex min-w-0 flex-col gap-2">
+          <p class="max-w-[68ch] text-[13px] leading-5 text-ink-3">{kinds.find((k) => k.kind === connection.kind)?.summary}</p>
           {@render typed(connection, t('settings.ai.typeModel'))}
           {@render outcome(connection)}
         </div>
       </li>
     {/each}
   </ul>
-  {/snippet}
-</Section>
-
-{#if editing}
-  <Sheet label={editing.id ? t('settings.origins.edit') : t('settings.origins.new', { kind: kindLabel(editing.kind) })} onclose={() => (editing = null)}>
-    <form
-      class="flex flex-col gap-4 px-5 py-4"
-      onsubmit={(e) => {
-        e.preventDefault()
-        save()
-      }}
-      onkeydown={keydown}
-    >
-      <div class="flex items-center gap-2">
-        <Icon icon={kindIcon(editing.kind)} class="text-[16px] text-ink-3" />
-        <h4 class="text-[15px] font-semibold tracking-tight text-ink">{editing.id ? t('settings.origins.edit') : t('settings.origins.new', { kind: kindLabel(editing.kind) })}</h4>
-      </div>
-      <label class="flex flex-col gap-1">
-        <span class="text-[13px] font-medium text-ink-2">{t('common.name')}</span>
-        <Field bind:value={editing.name} />
-      </label>
-      {#each configFields(editing.kind) as field (field.key)}
-        <label class="flex flex-col gap-1">
-          <span class="text-[13px] font-medium text-ink-2">{field.label}</span>
-          {#if field.options}
-            <Select bind:value={editing.config[field.key]} options={field.options.map((o) => ({ value: o, label: o }))} />
-          {:else}
-            <Field mono type={field.secret ? 'password' : 'text'} placeholder={field.secret && sealed.has(field.key) ? t('settings.registrations.savedInKeychain') : (field.placeholder ?? '')} bind:value={editing.config[field.key]} autocomplete="off" spellcheck="false" />
-          {/if}
-          <span class="text-[12px] text-ink-3">{field.help}</span>
-        </label>
-      {/each}
-      <div class="flex items-center gap-3 text-[13px] text-ink">
-        <Switch label={t('settings.origins.useDefault')} bind:checked={editing.is_default} />
-        {t('settings.origins.useDefault')}
-      </div>
-    </form>
-    {#snippet footer()}
-      <span class="mr-auto"></span>
-      <Button onclick={() => (editing = null)}>{t('common.cancel')}</Button>
-      <Button variant="primary" keys="⌘↵" busy={saving} disabled={!editing?.name.trim()} onclick={save}>{t('common.save')}</Button>
-    {/snippet}
-  </Sheet>
-{/if}
+</div>

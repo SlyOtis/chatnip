@@ -1,12 +1,15 @@
 import { addCollection, iconLoaded } from '@iconify/svelte'
 import type { IconifyJSON } from '@iconify/svelte'
 import collections from './icons.json'
+import chatnip from './icons-chatnip.json'
 
 export function installIcons() {
-  for (const collection of collections as unknown as IconifyJSON[]) {
+  for (const collection of [...(collections as unknown as IconifyJSON[]), chatnip as unknown as IconifyJSON]) {
     addCollection(collection)
   }
 }
+
+const OWN_ICONS = Object.keys(chatnip.icons).map((name) => `chatnip:${name}`)
 
 let bank: Promise<string[]> | null = null
 
@@ -14,9 +17,7 @@ export function loadIconBank(): Promise<string[]> {
   bank ??= import('@iconify/json/json/lucide.json').then((module) => {
     const collection = (module.default ?? module) as unknown as IconifyJSON
     addCollection(collection)
-    return Object.keys(collection.icons)
-      .map((name) => `lucide:${name}`)
-      .sort()
+    return [...OWN_ICONS, ...Object.keys(collection.icons).map((name) => `lucide:${name}`).sort()]
   })
   return bank
 }

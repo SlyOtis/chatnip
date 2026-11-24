@@ -11,6 +11,7 @@ pub struct CommandSpec {
     pub name: &'static str,
     pub doc: &'static str,
     pub params: &'static [ParamSpec],
+    pub returns: &'static str,
 }
 
 include!(concat!(env!("OUT_DIR"), "/commands.rs"));
@@ -134,6 +135,14 @@ pub fn input_schema(spec: &CommandSpec) -> Value {
     json!({ "type": "object", "properties": properties, "required": required })
 }
 
+pub fn output_schema(spec: &CommandSpec) -> Value {
+    let parsed: Value = serde_json::from_str(spec.returns).unwrap_or_else(|_| json!({ "type": "object" }));
+    match parsed.get("type").and_then(Value::as_str) {
+        Some("object") => parsed,
+        _ => json!({ "type": "object", "properties": { "result": parsed } }),
+    }
+}
+
 pub fn summary(spec: &CommandSpec) -> String {
     if !spec.doc.is_empty() {
         return spec.doc.to_string();
@@ -250,5 +259,18 @@ mod tests {
         assert_eq!(schema["type"], "object");
         assert_eq!(schema["properties"]["actionId"]["type"], "string");
         assert_eq!(schema["required"], json!(["actionId"]));
+    }
+
+    #[test]
+    fn output_schemas_are_objects_that_name_the_fields_and_never_require_them() {
+        let events = find("events", Some("get")).unwrap();
+        let schema = output_schema(events);
+        assert_eq!(schema["type"], "object");
+        assert_eq!(schema["properties"]["result"]["type"], "array");
+        assert!(schema["properties"]["result"]["items"]["properties"].get("title").is_some());
+        assert!(schema.get("required").is_none());
+        for spec in COMMANDS {
+            assert_eq!(output_schema(spec)["type"], "object", "{} has no object output schema", spec.name);
+        }
     }
 }

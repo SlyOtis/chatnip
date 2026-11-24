@@ -846,6 +846,9 @@ export interface CalendarEvent {
   response_status: string | null;
   link_id: string | null;
   unmerged: boolean;
+  recurrence: string | null;
+  series_id: string | null;
+  colour: string | null;
   sources: EventSource[];
 }
 
@@ -859,6 +862,7 @@ export interface EventSource {
   provider_external_id: string | null;
   response_status: string | null;
   online_meeting_url: string | null;
+  can_write: boolean;
 }
 
 export interface ProviderCalendar {
@@ -880,6 +884,7 @@ export interface PostEventInput {
   draft: EventDraft;
   targets?: string[];
   online_meeting?: boolean;
+  conversation_id?: string | null;
 }
 
 export interface PostEventResult {
@@ -895,6 +900,8 @@ export interface EventDraft {
   ends_at?: string | null;
   all_day?: boolean;
   attendees?: string[];
+  recurrence?: string | null;
+  colour?: string | null;
 }
 
 export interface EventRangeInput {
@@ -903,10 +910,29 @@ export interface EventRangeInput {
   include_dismissed?: boolean;
 }
 
+export type EventScope = 'this' | 'following' | 'all';
+
 export interface PutEventInput {
   event_id: string;
   draft?: EventDraft;
   status?: 'proposed' | 'confirmed' | 'dismissed';
+  scope?: EventScope;
+}
+
+export interface FreeBusyInput {
+  emails: string[];
+  start: string;
+  end: string;
+}
+
+export interface BusySpan {
+  start: string;
+  end: string;
+}
+
+export interface FreeBusy {
+  email: string;
+  busy: BusySpan[];
 }
 
 export interface PersonIdentity {

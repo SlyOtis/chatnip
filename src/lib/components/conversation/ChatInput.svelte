@@ -18,7 +18,8 @@
   import AttachmentUpload from './AttachmentUpload.svelte'
   import EmojiPicker from '$lib/components/EmojiPicker.svelte'
   import GifPicker from './GifPicker.svelte'
-  import ContentPicker from '$lib/components/content/ContentPicker.svelte'
+  import type { ContentPickerProps, ContentPickerResult } from '$lib/components/content/ContentPicker.svelte'
+  import { openDialog } from '$lib/dialog'
   import Composer from '$lib/components/composer/Composer.svelte'
   import MicButton from '$lib/components/composer/MicButton.svelte'
   import type { VoiceTarget } from '$lib/voice.svelte'
@@ -59,7 +60,11 @@
   let pinned = $state<string | null>(null)
   let pending = $state<PendingAttachment[]>([])
   let gifAt = $state<Box | null>(null)
-  let contentAt = $state<Box | null>(null)
+
+  async function openContent() {
+    const result = await openDialog<ContentPickerResult, ContentPickerProps>('content-picker', { mail: isMail }, { width: 384, height: 480, label: t('content.title') })
+    if (result) useContent(result.item)
+  }
   let filling = $state(false)
   let fileInputElement = $state<HTMLInputElement>()
   let clipInputElement = $state<HTMLInputElement>()
@@ -360,7 +365,6 @@
     pending = addContent(pending, item)
     gifAt = null
     emojiAt = null
-    contentAt = null
     editor?.focus()
   }
 
@@ -375,7 +379,6 @@
     try {
       const values = composerVariables({ conversation, person, me: { name: sender ? accountName(sender) : $profileStore?.data?.name, email: sender?.account?.email ?? (from?.label.includes('@') ? from.label : null) }, message: lastInbound, subject: mailMetadata?.subject })
       const rendered = await api.postContentRender({ content_id: item.id, conversation_id: conversation.id, message_id: lastInbound?.id, values, used: true })
-      contentAt = null
       editor?.insertMarkdown(rendered.text)
       editor?.focus()
     } catch (e) {
@@ -764,7 +767,7 @@
       {#if openMenu === 'more'}
         <div class="menu w-64" use:anchored={{ at: menuAt, side: 'above', align: 'start', onclose: () => (openMenu = null) }} role="menu">
           <MenuItem icon="lucide:paperclip" testid="composer-more-files" keys="⌘⇧A" onclick={() => { openMenu = null; fileInputElement?.click() }}>{t('conversation.composer.files')}</MenuItem>
-          <MenuItem icon="lucide:library" testid="composer-more-content" onclick={() => { openMenu = null; contentAt = menuAt }}>{t('content.picker.open')}</MenuItem>
+          <MenuItem icon="lucide:library" testid="composer-more-content" onclick={() => { openMenu = null; openContent() }}>{t('content.picker.open')}</MenuItem>
           <MenuItem icon="lucide:image-play" testid="composer-more-gif" onclick={() => { openMenu = null; gifAt = menuAt }}>{t('conversation.composer.gif')}</MenuItem>
           <div class="menu-sep"></div>
           <MenuItem icon={aiBadge ? 'lucide:triangle-alert' : 'lucide:sparkles'} warn={!!aiBadge} testid="composer-more-draft" value={intelligence ? 'on' : 'off'} onclick={() => { openMenu = null; draftReply() }}>{aiBadge ? aiBadge.title : intelligence ? t('conversation.composer.draftAi') : t('conversation.composer.aiOff')}</MenuItem>
@@ -775,9 +778,6 @@
       <input bind:this={clipInputElement} type="file" accept="video/*" class="hidden" onchange={handleFileInputChange} />
       {#if gifAt}
         <GifPicker at={gifAt} side="above" align="start" onpick={attachContent} onclose={() => (gifAt = null)} />
-      {/if}
-      {#if contentAt}
-        <ContentPicker at={contentAt} mail={isMail} busy={filling} onpick={useContent} onclose={() => (contentAt = null)} />
       {/if}
       <IconButton icon="lucide:a-large-small" testid="composer-formatting" label={t('conversation.composer.formatting')} size="sm" active={formatting} onclick={() => (formatting = !formatting)} />
       <IconButton icon="lucide:smile" testid="composer-emoji" label={t('conversation.composer.emoji')} size="sm" active={!!emojiAt} onclick={(e) => (emojiAt = emojiAt ? null : boxOf(e.currentTarget))} />

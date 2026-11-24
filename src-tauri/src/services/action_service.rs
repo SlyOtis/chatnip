@@ -62,7 +62,7 @@ pub fn builtins() -> &'static [Builtin] {
         b("schedule_send", "Send later", "lucide:calendar-clock", "Sends the text in the conversation at a later time.", &[("conversation", Conversation), ("text", Text), ("at", Text)], &[], "#{ schedule: schedule_send(conversation, text, at) }"),
         b("post_status", "Post status", "lucide:activity", "Writes a status card into a chat, the way a build, deploy or ticket bot would: a title, a line of text and a state of ok, warn, fail or info.", &[("conversation", Conversation), ("title", Text), ("text", Text), ("state", Text)], &[], "#{ status: post_status(conversation, #{ title: title, text: if text == () { \"\" } else { text }, state: if state == () { \"info\" } else { state } }) }"),
         b("notify", "Notify me", "lucide:bell", "Shows a notification in Chatnip.", &[("title", Text), ("body", Text)], &[], "#{ sent: notify(title, if body == () { \"\" } else { body }) }"),
-        b("ai", "Ask AI", "lucide:sparkles", "Asks the chosen AI and returns its answer.", &[("prompt", Text), ("material", Any)], &[("answer", Text)], "#{ answer: ai(prompt, #{ material: material }) }"),
+        b("ai", "Ask AI", "chatnip:leaf", "Asks the chosen AI and returns its answer.", &[("prompt", Text), ("material", Any)], &[("answer", Text)], "#{ answer: ai(prompt, #{ material: material }) }"),
         b("ai_reply", "AI reply draft", "lucide:sparkles", "Writes a reply to the conversation in your tone.", &[("conversation", Conversation), ("instruction", Text)], &[("text", Text)], "#{ text: ai(if instruction == () { \"Write a short, friendly reply.\" } else { instruction }, #{ conversation: conversation }) }"),
         b("classify", "Classify", "lucide:shapes", "Picks the label from a list that fits the text.", &[("text", Text), ("labels", List)], &[("label", Tag)], "#{ label: classify(text, labels) }"),
         b("summarize", "Summarize", "lucide:align-left", "Sums up the text in a sentence or two.", &[("text", Text)], &[("summary", Text)], "#{ summary: summarize(text) }"),
@@ -1311,7 +1311,7 @@ pub async fn ensure_sources(pool: &Pool<Sqlite>, profile_id: &str) -> Result<(),
                 sqlx::query("UPDATE action SET position = ?1 WHERE id = ?2").bind(position as i64).bind(&id).execute(pool).await.map_err(|e| format!("Failed to place a built in action: {}", e))?;
                 if shipped.key == "recognise_invites" {
                     if let Err(e) = recognise_invites(pool, profile_id).await {
-                        eprintln!("Invites were not recognised in existing mail: {}", e);
+                        log::warn!("Invites were not recognised in existing mail: {}", e);
                     }
                 }
             }
@@ -1525,7 +1525,7 @@ pub async fn backfill(runner: &Runner, action: Option<&str>, limit: i64) -> Resu
                 report.runs += runs.len();
             }
             Err(e) => {
-                eprintln!("Backfill of {} failed: {}", id, e);
+                log::warn!("Backfill of {} failed: {}", id, e);
                 report.failed += 1;
             }
         }
@@ -2836,7 +2836,7 @@ async fn fire(runner: &Runner, action: &Action, node: &Node, payload: Value) -> 
         Ok(true) => {}
         Ok(false) => return Ok(None),
         Err(e) => {
-            eprintln!("Trigger {} of {} failed: {}", node.id, action.name, e);
+            log::warn!("Trigger {} of {} failed: {}", node.id, action.name, e);
             return Ok(None);
         }
     }
@@ -2895,9 +2895,9 @@ async fn remind(runner: &Runner, reminder: &crate::models::reminder::Reminder) {
         Some(conversation) => format!("{}{}:{}", crate::services::notification_service::MESSAGE_PREFIX, conversation, reminder.message_id.clone().unwrap_or_default()),
         None => format!("reminder:{}", reminder.id),
     };
-    crate::services::notification_service::put(&id, &title, &body);
+    crate::services::notification_service::put(&runner.pool, crate::services::notification_service::KIND_REMINDERS, &id, &title, &body).await;
     if let Err(e) = Reminder::put_status(&runner.pool, &reminder.id, STATUS_FIRING, STATUS_DONE).await {
-        eprintln!("Reminder {} could not be closed: {}", reminder.id, e);
+        log::warn!("Reminder {} could not be closed: {}", reminder.id, e);
     }
     if let Some(app) = &runner.app {
         app.emit("reminders-updated", &reminder.id).ok();
@@ -2911,7 +2911,7 @@ async fn deliver(runner: &Runner, schedule: &MessageSchedule) {
         Err(e) => (STATUS_FAILED, Some(e.as_str())),
     };
     if let Err(e) = MessageSchedule::finish(&runner.pool, &schedule.id, status, error).await {
-        eprintln!("Scheduled message {} could not be updated: {}", schedule.id, e);
+        log::warn!("Scheduled message {} could not be updated: {}", schedule.id, e);
     }
     if let Some(app) = &runner.app {
         app.emit("schedules-updated", &schedule.conversation_id).ok();
@@ -2976,6 +2976,9 @@ pub async fn tick(runner: &Runner, now: DateTime<Local>) -> Result<TickReport, S
         remind(runner, &reminder).await;
         report.reminded += 1;
     }
+    if let Err(e) = crate::services::calendar_service::notify_soon(&runner.pool, &runner.profile_id, now.with_timezone(&Utc)).await {
+        log::warn!("Upcoming events were not announced: {}", e);
+    }
     if !enabled(&runner.pool).await {
         return Ok(report);
     }
@@ -3003,7 +3006,7 @@ pub async fn tick(runner: &Runner, now: DateTime<Local>) -> Result<TickReport, S
                         report.scheduled += 1;
                     }
                 }
-                Err(e) => eprintln!("{} could not poll {}: {}", action.name, watch.url.as_deref().unwrap_or_default(), e),
+                Err(e) => log::warn!("{} could not poll {}: {}", action.name, watch.url.as_deref().unwrap_or_default(), e),
             }
         }
         for (node, trigger) in action.triggers() {
@@ -3100,10 +3103,10 @@ pub fn spawn_scheduler(app: AppHandle) {
             match runner_for(&pool, &app, false).await {
                 Ok(runner) => {
                     if let Err(e) = tick(&runner, Local::now()).await {
-                        eprintln!("Actions scheduler failed: {}", e);
+                        log::warn!("Actions scheduler failed: {}", e);
                     }
                 }
-                Err(e) => eprintln!("Actions scheduler has no profile: {}", e),
+                Err(e) => log::warn!("Actions scheduler has no profile: {}", e),
             }
         }
     });
@@ -3141,7 +3144,7 @@ fn on_event(app: AppHandle, message_id: String, on: Vec<TriggerOn>) {
             Err(e) => Err(e),
         };
         if let Err(e) = outcome {
-            eprintln!("Actions for {} failed: {}", message_id, e);
+            log::warn!("Actions for {} failed: {}", message_id, e);
         }
     });
 }

@@ -59,5 +59,7 @@ export default {
   'setup.intelligence.intro': 'Sammendrag, sortering, avtaler og svarutkast kjører på denne maskinen. Velg Claude Code, Ollama eller begge, og bestem hvilken som gjør hva. Eksterne leverandører og alle ledetekster finner du under Innstillinger → Intelligens.',
   'setup.intelligence.open': 'Åpne innboksen',
   'setup.intelligence.back': 'Koble til en konto',
-  'setup.intelligence.origins': { one: '{count} leverandør på', other: '{count} leverandører på' }
+  'setup.intelligence.origins': { one: '{count} leverandør på', other: '{count} leverandører på' },
+  'setup.tools.title': 'Jobb fra Claude Code og terminalen.',
+  'setup.tools.intro': 'Valgfritt. Tillegget lar Claude Code lese og jobbe i innboksene dine gjennom Chatnip, og kommandolinjen gjør det samme fra en terminal. Begge kan settes opp senere under Innstillinger → Utvikler.'
 } satisfies Record<keyof typeof en, Message>

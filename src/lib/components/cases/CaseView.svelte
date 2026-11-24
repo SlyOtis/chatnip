@@ -13,9 +13,10 @@
   import { CASE_COLORS, CASE_STATUSES, dateValue, endOfDay, formatDue, timelineRuns } from '$lib/tauri/cases'
   import type { CaseExpectation, CaseFile, CaseItem, CaseRule, CaseStatus, Message, RuleCondition } from '$lib/tauri/types'
   import { collapsedEmails, type MessageKind } from '$lib/messageKind'
-  import { Button, Field, IconButton, Segmented, Sheet } from '$lib/components/ui'
-  import RuleConditions from '$lib/components/settings/RuleConditions.svelte'
-  import { describeConditions, emptyCondition, regexError } from '$lib/components/settings/rules'
+  import { Button, Field, IconButton, Segmented } from '$lib/components/ui'
+  import { describeConditions } from '$lib/components/settings/rules'
+  import { openDialog } from '$lib/dialog'
+  import type { CaseRuleEditorProps, CaseRuleEditorResult } from './CaseRuleEditor.svelte'
   import MessageGroup from '$lib/components/conversation/messages/MessageGroup.svelte'
   import EmptySpinner from '$lib/components/conversation/EmptySpinner.svelte'
   import CaseExpectations from './CaseExpectations.svelte'
@@ -169,33 +170,10 @@
     if (dueLabel) parts.push({ text: dueLabel, overdue: dateValue(caseFile.due_at) < dateValue(new Date().toISOString()) })
     return parts
   })
-  let ruleDrafting = $state(false)
-  let ruleMatch = $state<'all' | 'any'>('all')
-  let ruleConditions = $state<RuleCondition[]>([emptyCondition()])
-  let ruleBusy = $state(false)
-  let ruleFailure = $state<string | null>(null)
-
-  const ruleValid = $derived(ruleConditions.every((c) => c.value.trim().length > 0 && regexError(c) === null))
-
-  function startRule() {
-    ruleMatch = 'all'
-    ruleConditions = [emptyCondition()]
-    ruleFailure = null
-    ruleDrafting = true
-  }
-
-  async function saveRule() {
-    if (!caseFile || !ruleValid || ruleBusy) return
-    ruleBusy = true
-    ruleFailure = null
-    try {
-      loaded = await api.postCaseRule({ case_id: caseFile.id, match: ruleMatch, conditions: ruleConditions.map((c) => ({ ...c, value: c.value.trim() })) })
-      ruleDrafting = false
-    } catch (error) {
-      ruleFailure = String(error)
-    } finally {
-      ruleBusy = false
-    }
+  async function startRule() {
+    if (!caseFile) return
+    const result = await openDialog<CaseRuleEditorResult, CaseRuleEditorProps>('case-rule', { case_id: caseFile.id, case_name: caseFile.name }, { width: 640, height: 480, label: t('cases.view.ruleSheet') })
+    if (result) loaded = result.case
   }
 
   async function removeRule(rule: CaseRule) {
@@ -335,33 +313,4 @@
     </aside>
   </div>
 
-  {#if ruleDrafting}
-    <Sheet label={t('cases.view.ruleSheet')} width="40rem" onclose={() => (ruleDrafting = false)}>
-      <form
-        class="flex flex-col gap-3 px-5 py-4"
-        onsubmit={(e) => {
-          e.preventDefault()
-          saveRule()
-        }}
-        onkeydown={(e) => {
-          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) saveRule()
-        }}
-      >
-        <div class="flex items-center gap-3">
-          <p class="flex-1 text-[14px] font-medium text-ink">{t('cases.view.ruleIntro', { name: caseFile.name })}</p>
-          <Segmented label={t('cases.view.match')} value={ruleMatch} options={[{ value: 'all', label: t('cases.view.matchAll') }, { value: 'any', label: t('cases.view.matchAny') }]} onchange={(v) => (ruleMatch = v as 'all' | 'any')} />
-        </div>
-        <RuleConditions bind:conditions={ruleConditions} />
-        {#if ruleFailure}
-          <p class="selectable text-[13px] text-error-600">{ruleFailure}</p>
-        {/if}
-        <button type="submit" class="hidden" aria-hidden="true" tabindex="-1"></button>
-      </form>
-      {#snippet footer()}
-        <span class="flex-1 text-[12.5px] text-ink-3">{t('cases.view.ruleFooter')}</span>
-        <Button size="sm" onclick={() => (ruleDrafting = false)}>{t('common.cancel')}</Button>
-        <Button variant="primary" size="sm" keys="⌘↵" busy={ruleBusy} disabled={!ruleValid} onclick={saveRule}>{t('cases.view.addRule')}</Button>
-      {/snippet}
-    </Sheet>
-  {/if}
 {/if}

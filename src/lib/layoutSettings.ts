@@ -3,7 +3,7 @@ import { getAppSettings, getSidebarLayout, putAppSetting, putSidebarLayout } fro
 import type { SidebarEntry, SidebarLayout } from '$lib/tauri/types'
 import { t, type MessageKey as I18nKey } from '$lib/i18n.svelte'
 
-export const LAYOUT_PREFIXES = ['sidebar.', 'list.', 'messages.', 'shortcuts.'] as const
+export const LAYOUT_PREFIXES = ['sidebar.', 'list.', 'messages.', 'shortcuts.', 'calendar.'] as const
 
 export const layoutSettings = writable<Record<string, string>>({})
 

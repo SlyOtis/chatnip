@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use chrono::{DateTime, Utc};
 use sqlx::{Pool, Sqlite, Row};
-use tauri::{WebviewWindow, Emitter};
+use tauri::{WebviewWindow, Emitter, Manager};
 use std::sync::Arc;
 use std::collections::HashMap;
 use crate::models::{Conversation, ConversationResponse, ConversationsResponse, Profile};
@@ -244,7 +244,7 @@ impl Provider {
                 let path: Option<String> = row.get("path");
                 let url: Option<String> = row.get("url");
                 
-                println!("📸 Loading logo for provider {}: path={:?}, url={:?}", 
+                log::debug!("Loading logo for provider {}: path={:?}, url={:?}", 
                     self.name, &path, &url);
                 
                 self.logo = Some(crate::models::Asset {
@@ -259,10 +259,10 @@ impl Provider {
                     updated_at: row.get("updated_at"),
                 });
             } else {
-                println!("⚠️ No logo asset found for logo_id: {}", logo_id);
+                log::info!("No logo asset found for logo_id: {}", logo_id);
             }
         } else {
-            println!("ℹ️ Provider {} has no logo_id", self.name);
+            log::debug!("Provider {} has no logo_id", self.name);
         }
         Ok(())
     }
@@ -413,7 +413,7 @@ impl Provider {
         window: Option<&WebviewWindow>,
         provider_impl: Arc<dyn ProviderTrait>,
     ) -> Result<(), String> {
-        println!("🔄 Starting sync for provider {} ({})", self.id, self.provider_type);
+        log::info!("Starting sync for provider {} ({})", self.id, self.provider_type);
         let auth = self.auth.as_ref()
             .ok_or_else(|| "No auth tokens available".to_string())?;
         
@@ -432,14 +432,14 @@ impl Provider {
                     }
                     self.clone().put_cursors(pool, &HashMap::from([(CURSOR_DIRECTORY.to_string(), Utc::now().to_rfc3339())])).await?;
                 }
-                Err(e) => eprintln!("The directory of {} was not read: {}", self.name, e),
+                Err(e) => log::warn!("The directory of {} was not read: {}", self.name, e),
             }
         }
         let cursors = self.cursors();
         let delta = match provider_impl.get_delta(auth, &cursors, since).await {
             Ok(delta) => Some(delta),
             Err(e) => {
-                eprintln!("Changes of {} were not read: {}", self.name, e);
+                log::warn!("Changes of {} were not read: {}", self.name, e);
                 None
             }
         };
@@ -448,12 +448,12 @@ impl Provider {
         let conversations = provider_impl.sync_conversations(auth, Some(since)).await
             .map_err(|e| format!("Failed to sync conversations: {}", e))?;
         
-        println!("📊 Fetched {} conversations from provider", conversations.len());
+        log::info!("Fetched {} conversations from provider", conversations.len());
         
         let mut tx = pool.begin().await
             .map_err(|e| format!("Failed to start transaction: {}", e))?;
         
-        println!("📝 Transaction started");
+        log::info!("Transaction started");
         
         let mut message_fetch_tasks = Vec::new();
         let mut member_tasks = Vec::new();
@@ -463,7 +463,7 @@ impl Provider {
         for conversation in conversations {
             processed_count += 1;
             let mut fresh = false;
-            println!("  Processing conversation {}/{}: {}", processed_count, total_conversations, conversation.name);
+            log::info!("  Processing conversation {}/{}: {}", processed_count, total_conversations, conversation.name);
             let conversation_id = if conversation.conversation_type == ConversationType::Email 
                 && conversation.external_id.is_empty() {
                 let generated_id = crate::utils::content_hash(format!("{}{}{}", self.id, conversation.name, serde_json::to_string(&conversation.members).unwrap_or_default()).as_bytes());
@@ -598,10 +598,10 @@ impl Provider {
         tx.commit().await
             .map_err(|e| format!("Failed to commit transaction: {}", e))?;
         
-        println!("✅ Transaction committed");
+        log::info!("Transaction committed");
         
         // Process members after transaction to avoid deadlock
-        println!("👥 Processing members for {} conversations", member_tasks.len());
+        log::info!("Processing members for {} conversations", member_tasks.len());
         use crate::models::user::{User, ProviderUser};
         for (conversation_id, members) in member_tasks {
             for member in members {
@@ -623,7 +623,7 @@ impl Provider {
             }
         }
         
-        println!("📥 Now fetching messages for {} conversations", message_fetch_tasks.len());
+        log::info!("Now fetching messages for {} conversations", message_fetch_tasks.len());
         
         for (conversation_id_clone, external_id, provider_impl_clone, auth_clone, pool_clone, window_clone, provider_id, provider_name, since) in message_fetch_tasks {
             if let Err(e) = fetch_and_update_conversation_messages(
@@ -637,7 +637,7 @@ impl Provider {
                 provider_name,
                 since
             ).await {
-                eprintln!("❌ Failed to fetch messages: {}", e);
+                log::error!("Failed to fetch messages: {}", e);
             }
         }
         
@@ -685,20 +685,20 @@ impl Provider {
         }
         
         if let Some(window) = window {
-            window.emit("conversations-updated", &ConversationsResponse {
+            window.app_handle().emit("conversations-updated", &ConversationsResponse {
                 data: conversations.clone(),
                 is_loading: false,
             })
                 .map_err(|e| format!("Failed to emit event: {}", e))?;
         }
         
-        println!("✅ Sync complete for provider {}, emitted {} conversations", self.id, conversations.len());
+        log::info!("Sync complete for provider {}, emitted {} conversations", self.id, conversations.len());
         
         Ok(())
     }
     
     pub async fn more_messages(&mut self, _pool: &Pool<Sqlite>, conversation_id: &str) -> Result<usize, String> {
-        println!("More messages not implemented for conversation {}", conversation_id);
+        log::info!("More messages not implemented for conversation {}", conversation_id);
         Ok(0)
     }
     
@@ -739,7 +739,7 @@ impl Provider {
             Some(50)
         ).await?;
         
-        println!("✅ Synced {} messages for conversation {} from provider {}", 
+        log::info!("Synced {} messages for conversation {} from provider {}", 
             messages.len(), conversation_id, self.name);
         
         // Store messages in database
@@ -764,7 +764,7 @@ impl Provider {
         };
         
         if let Ok(messages) = message_service.load_conversation_messages(conversation_id, load_options).await {
-            window.emit("conversation-messages-updated", &messages)
+            window.app_handle().emit("conversation-messages-updated", &messages)
                 .map_err(|e| format!("Failed to emit messages event: {}", e))?;
         }
         
@@ -791,7 +791,7 @@ async fn fetch_and_update_conversation_messages(
     let pins = match provider_impl.get_pins(&auth, &external_id).await {
         Ok(pins) => pins,
         Err(e) => {
-            eprintln!("Pins of {} were not read: {}", external_id, e);
+            log::warn!("Pins of {} were not read: {}", external_id, e);
             None
         }
     };
@@ -878,7 +878,7 @@ pub(crate) async fn put_arrived(
         let notify_id = conversation_id.clone();
         tauri::async_runtime::spawn(async move {
             if let Err(e) = crate::services::notification_service::put_messages(&notify_app, &notify_pool, &notify_id, &fresh).await {
-                eprintln!("New messages were not announced: {}", e);
+                log::warn!("New messages were not announced: {}", e);
             }
         });
     }
@@ -892,10 +892,10 @@ pub(crate) async fn put_arrived(
                 match crate::services::people_service::rematch(&sort_pool, &profile.id).await {
                     Ok(_) => {
                         if let Ok(people) = crate::models::Person::all(&sort_pool, &profile.id).await {
-                            sort_window.emit("people-updated", &people).ok();
+                            sort_window.app_handle().emit("people-updated", &people).ok();
                         }
                     }
-                    Err(e) => eprintln!("People match failed: {}", e),
+                    Err(e) => log::warn!("People match failed: {}", e),
                 }
             }
             if let Some(message_id) = arrived {
@@ -905,11 +905,11 @@ pub(crate) async fn put_arrived(
                 match crate::services::case_service::scan_conversation(&sort_pool, &profile.id, &sort_id).await {
                     Ok(true) => {
                         if let Ok(cases) = crate::models::case::CaseFile::all(&sort_pool, &profile.id).await {
-                            sort_window.emit("cases-updated", &cases).ok();
+                            sort_window.app_handle().emit("cases-updated", &cases).ok();
                         }
                     }
                     Ok(false) => {}
-                    Err(e) => eprintln!("Case matching failed: {}", e),
+                    Err(e) => log::warn!("Case matching failed: {}", e),
                 }
             }
         });
@@ -964,7 +964,7 @@ pub(crate) async fn put_live(
             let Some(conversation_id) = get_conversation_id(pool, &provider.id, &message.conversation_external_id).await? else { return Ok(true) };
             put_arrived(pool, window, &conversation_id, &provider.id, &provider.name, std::slice::from_ref(&message), None).await?;
             if let Some(window) = window {
-                window.emit(CHANGED_EVENT, &conversation_id).ok();
+                window.app_handle().emit(CHANGED_EVENT, &conversation_id).ok();
             }
             Ok(false)
         }
@@ -972,7 +972,7 @@ pub(crate) async fn put_live(
             for conversation_id in put_changes(pool, &provider.id, std::slice::from_ref(&change)).await? {
                 if let Some(window) = window {
                     emit_conversation_update(pool, window, &conversation_id).await?;
-                    window.emit(CHANGED_EVENT, &conversation_id).ok();
+                    window.app_handle().emit(CHANGED_EVENT, &conversation_id).ok();
                 }
             }
             Ok(false)
@@ -992,7 +992,7 @@ pub(crate) async fn put_live(
                 put_arrived(pool, window, &conversation_id, &provider.id, &provider.name, &messages, None).await?;
             }
             if let Some(window) = window {
-                window.emit(CHANGED_EVENT, &conversation_id).ok();
+                window.app_handle().emit(CHANGED_EVENT, &conversation_id).ok();
             }
             Ok(false)
         }
@@ -1007,14 +1007,14 @@ pub(crate) async fn put_live(
             .or(user.display_name.clone())
             .unwrap_or_else(|| user.id.clone());
             if let Some(window) = window {
-                window.emit(TYPING_EVENT, &TypingUpdate { conversation_id, user_id: local.map(|l| l.user_id), user_name }).ok();
+                window.app_handle().emit(TYPING_EVENT, &TypingUpdate { conversation_id, user_id: local.map(|l| l.user_id), user_name }).ok();
             }
             Ok(false)
         }
         LiveEvent::Presence { user_external_id, status, text, emoji } => {
             let Some(local) = ProviderUser::find_by_external_id(pool, &provider.id, &user_external_id).await? else { return Ok(false) };
             if let Some(window) = window {
-                window.emit(PRESENCE_EVENT, &PresenceUpdate { user_id: local.user_id, status: crate::services::people_service::presence_status(&status), status_text: text, status_emoji: emoji }).ok();
+                window.app_handle().emit(PRESENCE_EVENT, &PresenceUpdate { user_id: local.user_id, status: crate::services::people_service::presence_status(&status), status_text: text, status_emoji: emoji }).ok();
             }
             Ok(false)
         }
@@ -1442,7 +1442,7 @@ async fn emit_conversation_update(
         conversation.is_current = true;
         conversation.tags = crate::models::ObjectTag::get_conversation(pool, &conversation.id).await.unwrap_or_default();
         conversation.load_display(pool).await.ok();
-        window.emit("conversation-updated", &ConversationResponse { data: Some(conversation.clone()), is_loading: false })
+        window.app_handle().emit("conversation-updated", &ConversationResponse { data: Some(conversation.clone()), is_loading: false })
             .map_err(|e| format!("Failed to emit conversation update: {}", e))?;
     }
     

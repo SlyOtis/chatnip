@@ -519,7 +519,7 @@
       <div class="space-y-1 text-[14px] leading-[22px] text-ink-2">
         {#each messages as message (message.id)}
           <div class="max-w-[68ch] selectable">
-            <MessageContent content={message.content} content_type={message.content_type} metadata={message.metadata} providerId={message.provider_id} />
+            <MessageContent content={message.content} content_type={message.content_type} metadata={message.metadata} providerId={message.provider_id} messageId={message.id} attachments={message.attachments ?? []} />
           </div>
         {/each}
       </div>

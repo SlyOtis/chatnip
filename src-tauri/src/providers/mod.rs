@@ -4,6 +4,7 @@ pub mod microsoft;
 pub mod slack;
 pub mod google;
 pub mod imap;
+#[cfg(any(feature = "mock", test))]
 pub mod mock;
 pub mod traits;
 pub use traits::{ProviderTrait, ConversationType, MessageType, ResponseConversation, ResponseMessage, ResponseProviderUser};

@@ -4,6 +4,8 @@ import { plainText } from '$lib/messageKind'
 import { renderEmojiText } from '$lib/emoji'
 import { messagesStore, providersStore, readStore } from '$lib/tauri'
 import { modalsShow } from '$lib/modals'
+import { openDialog } from '$lib/dialog'
+import { t } from '$lib/i18n.svelte'
 import { pulse } from '$lib/window'
 import { accountOf } from '$lib/accounts'
 
@@ -141,6 +143,11 @@ export function openForward(messages: Message[], comment = '', targets: string[]
   forwarding.messages = orderForForward(messages)
   forwarding.comment = comment
   forwarding.targets = targets
+  const first = forwarding.messages[0]
+  if (!first) return
+  openDialog('forward', { conversation_id: first.conversation_id, message_ids: forwarding.messages.map((m) => m.id), comment, targets }, { width: 640, height: 600, label: t('conversation.forward.title', { count: forwarding.messages.length }) })
+    .catch(() => null)
+    .finally(() => closeForward())
 }
 
 export function closeForward() {

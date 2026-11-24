@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api, conversationStore, messagesStore, profileStore } from '$lib/tauri'
   import Icon from '@iconify/svelte'
+  import { IconButton } from '$lib/components/ui'
   import { t } from '$lib/i18n.svelte'
   import type { Message } from '$lib/tauri'
   import MessageGroup from './messages/MessageGroup.svelte'
@@ -114,7 +115,7 @@
               <div bind:this={divider} class="my-1.5 flex h-7 w-full items-center gap-3 text-[12px] text-accent" data-testid="new-messages-divider" role="separator">
                 <span class="h-0 flex-1 border-t border-accent"></span>
                 <span class="font-mono text-[11px]">{t('conversation.history.newMessages')}</span>
-                <button type="button" class="rounded-full bg-accent-soft px-2.5 py-0.5 font-mono text-[11px] hover:bg-paper-2" data-testid="mark-all-read" onclick={markAllRead}>{t('conversation.history.markAllRead')}</button>
+                <IconButton size="sm" icon="lucide:check-check" label={t('conversation.history.markAllRead')} testid="mark-all-read" onclick={markAllRead} />
                 <span class="h-0 flex-1 border-t border-accent"></span>
               </div>
             {/if}

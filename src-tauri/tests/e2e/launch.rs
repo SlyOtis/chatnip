@@ -162,6 +162,9 @@ async fn onboarding_connects_a_test_client_and_lands_on_the_inbox_after_relaunch
     assert_eq!(app.providers().await.len(), 1);
     app.click(&tid("setup-providers-continue")).await;
     app.wait_url("/setup/intelligence").await;
+    app.see(&tid("setup-models")).await;
+    app.click(&tid("setup-continue")).await;
+    app.see(&tid("setup-tools")).await;
     app.click(&tid("setup-finish")).await;
     app.wait_url("/main/conversation").await;
     app.ready().await;
@@ -180,6 +183,7 @@ async fn onboarding_cannot_finish_without_an_account() {
     app.wait("continue to be disabled", &format!("document.querySelector('{}').disabled", tid("setup-providers-continue"))).await;
     app.client.goto("tauri://localhost/setup/intelligence").await.unwrap();
     app.wait_url("/setup/intelligence").await;
+    app.click(&tid("setup-continue")).await;
     app.see(&tid("setup-finish")).await;
     app.click(&tid("setup-finish")).await;
     app.wait_url("/setup/providers").await;

@@ -32,7 +32,7 @@ pub async fn sync(app_data: &Path, pool: &Pool<Sqlite>, provider: &mut Provider,
             Ok(bytes) if !bytes.is_empty() => bytes,
             Ok(_) => continue,
             Err(e) => {
-                eprintln!("Emoji :{}: of {} was not cached: {}", name, provider.name, e);
+                log::warn!("Emoji :{}: of {} was not cached: {}", name, provider.name, e);
                 continue;
             }
         };
@@ -92,6 +92,7 @@ pub async fn outbound(pool: &Pool<Sqlite>, provider: &Provider, platform: Platfo
 }
 
 pub fn platform(provider: &Provider, conversation_external_id: &str, is_mail: bool) -> Platform {
+    #[cfg(any(feature = "mock", test))]
     if provider.provider_type == "mock" {
         return match provider.config.as_deref().and_then(|c| crate::providers::mock::MockKind::parse(c).ok()) {
             Some(crate::providers::mock::MockKind::Slack) => Platform::Slack,

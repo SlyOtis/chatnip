@@ -163,7 +163,7 @@
         <div class="relative max-w-[min(68ch,80%)] rounded-[1.125rem] px-3.5 py-2 {onBubble && reactions.length > 0 ? 'mb-3' : ''} text-[14px] leading-[22px] selectable {is_me ? 'rounded-br-[0.375rem] bg-[var(--bubble-mine)] text-[var(--bubble-mine-ink)]' : 'rounded-bl-[0.375rem] bg-[var(--bubble-theirs)] text-[var(--bubble-theirs-ink)] hairline'} {is_first ? '' : is_me ? 'rounded-tr-[0.375rem]' : 'rounded-tl-[0.375rem]'}">
           <div class="overflow-hidden {tall && !full ? '[mask-image:linear-gradient(to_bottom,black_75%,transparent)]' : ''}" style:max-height={tall && !full ? `${limitRem}rem` : undefined}>
             <div use:elementSize={(size) => (body_height = size.height)}>
-              <MessageContent content={message.content} content_type={message.content_type} metadata={message.metadata} providerId={message.provider_id} />
+              <MessageContent content={message.content} content_type={message.content_type} metadata={message.metadata} providerId={message.provider_id} messageId={message.id} attachments={message.attachments ?? []} />
             </div>
           </div>
           {#if is_edited && showEdited}

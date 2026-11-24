@@ -24,4 +24,5 @@ pub mod live_service;
 pub use message_service::{MessageService, MessageLoadOptions, EnhancedMessage, MessageReaction};
 pub mod security_service;
 pub mod window_service;
+pub mod tray_service;
 pub mod voice_service;

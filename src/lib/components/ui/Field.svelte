@@ -18,14 +18,16 @@
 
   let { value = $bindable(''), mono = false, size = 'md', class: className = '', icon, onicon, glyph, inline = false, ...rest }: Props = $props()
 
-  const sizes = { sm: 'h-7 px-2 text-[13px]', md: 'h-8 px-2.5 text-[14px]' }
+  const sizes = { sm: 'h-7 px-2', md: 'h-8 px-2.5' }
+  const type = { sm: 'text-[13px]', md: 'text-[14px]' }
+  const monoType = { sm: 'text-[11.5px]', md: 'text-[12.5px]' }
   const tiles = { sm: 'size-7 text-[14px]', md: 'size-8 text-[15px]' }
 </script>
 
 {#snippet input()}
   <input
     bind:value
-    class="w-full min-w-0 rounded-none border-0 bg-transparent text-ink outline-none placeholder:text-ink-3 {inline ? 'rounded-[0.375rem] hover:bg-paper-2 focus:bg-paper-2' : 'border-b border-line focus:border-ink-3'} {sizes[size]} {mono ? 'font-mono tabular-nums' : ''} {className}"
+    class="w-full min-w-0 rounded-none border-0 bg-transparent text-ink outline-none placeholder:text-ink-3 {inline ? 'rounded-[0.375rem] hover:bg-paper-2 focus:bg-paper-2' : 'border-b border-line focus:border-ink-3'} {sizes[size]} {mono ? `font-mono tabular-nums ${monoType[size]}` : type[size]} {className}"
     {...rest}
   />
 {/snippet}

@@ -409,3 +409,9 @@ export async function sendReaction(input: { conversation_id: string; message_id:
   await postMessageReaction({ ...input, reaction: canonicalEmoji(input.reaction) })
   reactionUses.update((uses) => noteReaction(uses, input.reaction))
 }
+
+export function attachmentSrc(messageId: string | null | undefined, attachment: { id: string; url?: string | null }): string {
+  const url = attachment.url ?? ''
+  if (!messageId || /^(data|blob|file|asset):/i.test(url)) return url || `asset://localhost/${attachment.id}`
+  return `asset://localhost/attachment/${encodeURIComponent(messageId)}/${encodeURIComponent(attachment.id)}`
+}

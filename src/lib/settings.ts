@@ -185,6 +185,24 @@ export const SETTING_SECTIONS = [
     ]
   },
   {
+    id: 'notifications',
+    label: 'settings.section.notifications',
+    icon: 'lucide:bell',
+    keywords: ['notifications', 'alerts', 'banner', 'tray', 'menu bar', 'varsler', 'menylinje'],
+    settings: [
+      { id: 'enabled', label: 'settings.notifications.enabled', keywords: ['all', 'mute', 'silence'] },
+      { id: 'messages', label: 'settings.notifications.messages', keywords: ['chat', 'channel'] },
+      { id: 'mentions', label: 'settings.notifications.mentions', keywords: ['@', 'here', 'channel'] },
+      { id: 'mail', label: 'settings.notifications.mail', keywords: ['email', 'inbox'] },
+      { id: 'calendar', label: 'settings.notifications.calendar', keywords: ['event', 'meeting', 'soon'] },
+      { id: 'reminders', label: 'settings.notifications.reminders', keywords: ['remind', 'later'] },
+      { id: 'sends', label: 'settings.notifications.sends', keywords: ['send', 'undo', 'draft'] },
+      { id: 'sync', label: 'settings.notifications.sync', keywords: ['sync', 'consent', 'failed', 'connection'] },
+      { id: 'tray', label: 'settings.tray.enabled', keywords: ['menu bar', 'tray', 'icon', 'status bar'] },
+      { id: 'close-to-tray', label: 'settings.tray.closeToTray', keywords: ['close', 'hide', 'quit', 'background'] }
+    ]
+  },
+  {
     id: 'privacy',
     label: 'settings.section.privacy',
     icon: 'lucide:shield',
@@ -329,16 +347,20 @@ export interface SettingHit {
   sectionLabel: string
 }
 
-export function searchSettings(query: string, translate: (key: MessageKey) => string): SettingHit[] {
+export const MOCK_SETTINGS = ['accounts.test-clients', 'accounts.mock-state', 'accounts.mock-replies', 'accounts.mock-newsletters', 'developer.plugin-mock', 'developer.mock-home'] as const satisfies readonly SettingAnchor[]
+
+export function searchSettings(query: string, translate: (key: MessageKey) => string, mock = true): SettingHit[] {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
   if (!words.length) return []
   const hits: SettingHit[] = []
   for (const section of SETTING_SECTIONS as readonly SettingSectionEntry[]) {
     const sectionLabel = translate(section.label)
     for (const setting of section.settings) {
+      const anchor = `${section.id}.${setting.id}` as SettingAnchor
+      if (!mock && (MOCK_SETTINGS as readonly string[]).includes(anchor)) continue
       const label = translate(setting.label)
       const text = [label, sectionLabel, setting.id, ...(setting.keywords ?? []), ...section.keywords].join(' ').toLowerCase()
-      if (words.every((w) => text.includes(w))) hits.push({ anchor: `${section.id}.${setting.id}` as SettingAnchor, section, label, sectionLabel })
+      if (words.every((w) => text.includes(w))) hits.push({ anchor, section, label, sectionLabel })
     }
   }
   return hits

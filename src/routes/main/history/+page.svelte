@@ -6,7 +6,7 @@
   import { listen } from '@tauri-apps/api/event'
   import { api } from '$lib/tauri'
   import type { HistoryEntry, HistoryOption } from '$lib/tauri/types'
-  import { Button, Segmented } from '$lib/components/ui'
+  import { IconButton, Segmented } from '$lib/components/ui'
   import { formatDate, t, type MessageKey } from '$lib/i18n.svelte'
 
   let entries = $state<HistoryEntry[]>([])
@@ -115,27 +115,23 @@
               {#if entry.detail}
                 <p class="text-[12.5px] leading-5 text-ink-2 {expanded ? 'whitespace-pre-wrap' : 'line-clamp-2'}">{entry.detail}</p>
               {/if}
-              {#if entry.kind === 'failed' && entry.status !== 'cancelled' && entry.status !== 'resolved'}
-                <div class="flex flex-wrap items-center gap-1 pt-1">
-                  <Button size="sm" variant="primary" icon="lucide:send" testid="history-send-now" busy={busy === entry.id} onclick={() => choose(entry, 'send_now')}>{t('app.history.sendNow')}</Button>
-                  {#if entry.status !== 'waiting'}
-                    <Button size="sm" icon="lucide:wifi" testid="history-send-when-online" busy={busy === entry.id} onclick={() => choose(entry, 'send_when_online')}>{t('app.history.sendWhenOnline')}</Button>
-                  {/if}
-                  <Button size="sm" icon="lucide:infinity" testid="history-always-wait" busy={busy === entry.id} onclick={() => choose(entry, 'always_wait')}>{t('app.history.alwaysWait')}</Button>
-                  <Button size="sm" variant="danger" icon="lucide:x" testid="history-cancel" busy={busy === entry.id} onclick={() => choose(entry, 'cancel')}>{t('app.history.cancelSend')}</Button>
-                </div>
-              {:else if (entry.kind === 'error' || entry.kind === 'warning') && entry.status === 'open'}
-                <div class="flex items-center gap-1 pt-1">
-                  <Button size="sm" icon="lucide:check" testid="history-resolve" busy={busy === entry.id} onclick={() => choose(entry, 'resolve')}>{t('app.history.resolve')}</Button>
-                </div>
-              {/if}
             </div>
-            <div class="flex items-center gap-0.5">
+            <div class="flex shrink-0 items-center gap-0.5">
+              {#if entry.kind === 'failed' && entry.status !== 'cancelled' && entry.status !== 'resolved'}
+                <IconButton size="sm" tone="primary" icon="lucide:send" label={t('app.history.sendNow')} testid="history-send-now" busy={busy === entry.id} onclick={() => choose(entry, 'send_now')} />
+                {#if entry.status !== 'waiting'}
+                  <IconButton size="sm" icon="lucide:wifi" label={t('app.history.sendWhenOnline')} testid="history-send-when-online" busy={busy === entry.id} onclick={() => choose(entry, 'send_when_online')} />
+                {/if}
+                <IconButton size="sm" icon="lucide:infinity" label={t('app.history.alwaysWait')} testid="history-always-wait" busy={busy === entry.id} onclick={() => choose(entry, 'always_wait')} />
+                <IconButton size="sm" tone="danger" icon="lucide:x" label={t('app.history.cancelSend')} testid="history-cancel" busy={busy === entry.id} onclick={() => choose(entry, 'cancel')} />
+              {:else if (entry.kind === 'error' || entry.kind === 'warning') && entry.status === 'open'}
+                <IconButton size="sm" icon="lucide:check" label={t('app.history.resolve')} testid="history-resolve" busy={busy === entry.id} onclick={() => choose(entry, 'resolve')} />
+              {/if}
               {#if entry.detail || entry.title.length > 80}
-                <Button size="sm" icon={expanded ? 'lucide:chevron-up' : 'lucide:chevron-down'} onclick={() => toggle(entry.id)}>{expanded ? t('app.history.less') : t('app.history.more')}</Button>
+                <IconButton size="sm" icon={expanded ? 'lucide:chevron-up' : 'lucide:chevron-down'} label={expanded ? t('app.history.less') : t('app.history.more')} testid="history-more" onclick={() => toggle(entry.id)} />
               {/if}
               {#if entry.href}
-                <Button size="sm" icon="lucide:arrow-up-right" testid="history-open" onclick={() => goto(entry.href!)}>{t('app.history.open')}</Button>
+                <IconButton size="sm" icon="lucide:arrow-up-right" label={t('app.history.open')} testid="history-open" onclick={() => goto(entry.href!)} />
               {/if}
             </div>
           </li>

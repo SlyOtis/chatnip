@@ -3,7 +3,7 @@
   import { tick } from 'svelte';
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
-  import { api, profileStore } from '$lib/tauri';
+  import { api, profileStore, mockModeStore, loadMockMode } from '$lib/tauri';
   import { putProfilePatch } from '$lib/tauri/profile';
   import { COMPOSER_CATEGORY, SHORTCUT_PREFIX, boundCombo, comboFromEvent, comboKeys, comboOf, composerKeys, conflictOf, getShortcutsByCategory, shortcutList, type Shortcut } from '$lib/shortcuts';
   import { listCollapsed, LIST_COLLAPSED_KEY } from '$lib/inbox';
@@ -13,6 +13,7 @@
   import Assistant from '$lib/components/settings/Assistant.svelte';
   import AiSetup from '$lib/components/settings/AiSetup.svelte';
   import CalendarSettings from '$lib/components/settings/CalendarSettings.svelte';
+  import Notifications from '$lib/components/settings/Notifications.svelte';
   import Media from '$lib/components/settings/Media.svelte';
   import Appearance from '$lib/components/settings/Appearance.svelte';
   import Layouts from '$lib/components/settings/Layouts.svelte';
@@ -35,12 +36,12 @@
     { key: 'receipts.batch', anchor: 'actions.receipt-batch', label: 'settings.actions.receiptBatch', hint: 'settings.actions.receiptBatchHint' },
     { key: 'receipts.threshold', anchor: 'actions.receipt-threshold', label: 'settings.actions.receiptThreshold', hint: 'settings.actions.receiptThresholdHint' },
   ];
-  const developerFields: SettingField[] = [
+  const developerFields = $derived<SettingField[]>([
     { key: 'intelligence.timeout_seconds', anchor: 'developer.ai-timeout', label: 'settings.ai.timeout', hint: 'settings.ai.timeoutHint' },
     { key: 'summaries.concurrency', anchor: 'developer.summary-concurrency', label: 'settings.ai.summaryConcurrency', hint: 'settings.ai.summaryConcurrencyHint' },
     { key: 'window.card', anchor: 'developer.launch-card', label: 'settings.developer.launchCard', hint: 'settings.developer.launchCardHint' },
-    { key: 'mock.home', anchor: 'developer.mock-home', label: 'settings.developer.mockHome', hint: 'settings.developer.mockHomeHint', wide: true },
-  ];
+    ...($mockModeStore ? [{ key: 'mock.home', anchor: 'developer.mock-home', label: 'settings.developer.mockHome', hint: 'settings.developer.mockHomeHint', wide: true } satisfies SettingField] : []),
+  ]);
   const mailFields: SettingField[] = [
     { key: 'mail.send_delay_seconds', anchor: 'messages.mail-delay', label: 'settings.messages.mailDelay', hint: 'settings.messages.mailDelayHint' },
     { key: 'mail.send_notice', anchor: 'messages.mail-notice', label: 'settings.messages.mailNotice', hint: 'settings.messages.mailNoticeHint', wide: true },
@@ -57,7 +58,11 @@
   let registry = $state<SettingRegistry | null>(null);
   let handled = '';
 
-  const hits = $derived(searchSettings(query, t));
+  const hits = $derived(searchSettings(query, t, $mockModeStore !== null));
+
+  $effect(() => {
+    loadMockMode();
+  });
   const param = $derived(page.params.section);
   const current = $derived<SettingSection>(param && sectionOf(param) ? (param as SettingSection) : (parseHash(page.url.hash)?.section ?? 'general'));
   const heading = $derived(sectionOf(current) ?? SETTING_SECTIONS[0]);
@@ -174,29 +179,30 @@
   ]);
 
   const shortcutGroups = $derived([...getShortcutsByCategory($shortcutList).entries()]);
+  const groupHint = (category: string) => `settings.shortcuts.group.${category.split('.').pop()}` as MessageKey
   const composing = $derived(composerKeys(messageSetting($layoutSettings, 'messages.enter_sends')));
 </script>
 
 {#snippet editableRow(shortcut: Shortcut)}
   {@const own = comboOf(shortcut)}
   {@const combo = boundCombo(shortcut, $layoutSettings)}
-  <div class="grid h-8 grid-cols-[6rem_minmax(0,1fr)_1.75rem] items-center gap-4 border-b border-line last:border-b-0" data-testid="shortcut-row" data-combo={own}>
-    <dt>
+  <div class="flex h-8 items-center justify-between gap-4 border-b border-line last:border-b-0" data-testid="shortcut-row" data-combo={own}>
+    <dd class="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-[13.5px] text-ink">{t(shortcut.description)}</dd>
+    {#if combo !== own}
+      <IconButton size="sm" testid="shortcut-reset" icon="lucide:rotate-ccw" label={t('settings.shortcuts.reset', { keys: comboKeys(own).join('') })} onclick={() => putLayoutSetting(SHORTCUT_PREFIX + own, null)} />
+    {/if}
+    <dt class="shrink-0">
       <button type="button" data-testid="shortcut-edit" class="flex h-7 min-w-0 items-center rounded-[0.375rem] px-1 hover:bg-paper-3 {recording === shortcut ? 'bg-accent-soft' : ''}" title={t('settings.shortcuts.change')} onclick={() => startRecording(shortcut)}>
         {#if recording === shortcut}<span class="text-[12px] text-accent">{t('settings.shortcuts.press')}</span>{:else}<Kbd keys={comboKeys(combo).join(' ')} />{/if}
       </button>
     </dt>
-    <dd class="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-[13.5px] text-ink">{t(shortcut.description)}</dd>
-    {#if combo !== own}
-      <IconButton size="sm" testid="shortcut-reset" icon="lucide:rotate-ccw" label={t('settings.shortcuts.reset', { keys: comboKeys(own).join('') })} onclick={() => putLayoutSetting(SHORTCUT_PREFIX + own, null)} />
-    {/if}
   </div>
 {/snippet}
 
 {#snippet shortcutRow(keys: string[], description: MessageKey)}
-  <div class="grid h-8 grid-cols-[6rem_minmax(0,1fr)] items-center gap-4 border-b border-line last:border-b-0">
-    <dt><Kbd keys={keys.join(' ')} /></dt>
-    <dd class="truncate text-[13.5px] text-ink">{t(description)}</dd>
+  <div class="flex h-8 items-center justify-between gap-4 border-b border-line last:border-b-0">
+    <dd class="min-w-0 flex-1 truncate text-[13.5px] text-ink">{t(description)}</dd>
+    <dt class="shrink-0 px-1"><Kbd keys={keys.join(' ')} /></dt>
   </div>
 {/snippet}
 
@@ -237,6 +243,11 @@
       {/each}
     {/if}
   </nav>
+  {:else if current === 'layouts'}
+  <section id={current} class="flex min-h-0 flex-1 flex-col" data-testid="settings-layouts" aria-labelledby="{current}-title">
+    <h1 id="{current}-title" class="sr-only">{t(heading.label)}</h1>
+    <Layouts />
+  </section>
   {:else}
   <div class="min-h-0 flex-1 overflow-y-auto" bind:this={scroller}>
     <div class="h-10"></div>
@@ -289,25 +300,29 @@
     </Section>
     <Section id="general.shortcuts" title={t('settings.shortcuts.title')} description={t('settings.shortcuts.description')}>
       {#if conflict}<p class="pb-2 text-[12.5px] text-error-600" data-testid="shortcut-conflict">{conflict}</p>{/if}
-      <div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] gap-x-10">
+      <div class="flex max-w-[44rem] flex-col">
         {#each shortcutGroups as [category, shortcuts] (category)}
-          <div class="py-3">
-            <p class="mb-1 text-[13px] font-medium text-ink-2">{t(category)}</p>
+          <div class="py-4">
+            <p class="text-[15px] font-semibold tracking-tight text-ink">{t(category)}</p>
+            <p class="mb-2 text-[12.5px] leading-5 text-ink-3">{t(groupHint(category))}</p>
             <dl>
               {#each shortcuts as shortcut (shortcut.description + shortcut.key)}
                 {@render editableRow(shortcut)}
               {/each}
             </dl>
           </div>
+          {#if category === 'app.shortcutCategory.view'}
+            <div class="py-4">
+              <p class="text-[15px] font-semibold tracking-tight text-ink">{t(COMPOSER_CATEGORY)}</p>
+              <p class="mb-2 text-[12.5px] leading-5 text-ink-3">{t(groupHint(COMPOSER_CATEGORY))}</p>
+              <dl>
+                {#each composing as entry (entry.description)}
+                  {@render shortcutRow(entry.keys, entry.description)}
+                {/each}
+              </dl>
+            </div>
+          {/if}
         {/each}
-        <div class="py-3">
-          <p class="mb-1 text-[13px] font-medium text-ink-2">{t(COMPOSER_CATEGORY)}</p>
-          <dl>
-            {#each composing as entry (entry.description)}
-              {@render shortcutRow(entry.keys, entry.description)}
-            {/each}
-          </dl>
-        </div>
       </div>
     </Section>
   {:else if id === 'appearance'}
@@ -386,6 +401,8 @@
     <Media />
   {:else if id === 'calendar'}
     <CalendarSettings />
+  {:else if id === 'notifications'}
+    <Notifications />
   {:else if id === 'privacy'}
     <Security />
   {:else if id === 'developer'}

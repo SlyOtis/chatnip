@@ -1,41 +1,50 @@
 <script lang="ts">
   import { conversationHref } from '$lib/tauri/conversations'
-  import {  } from '$lib/tauri/conversations'
-  import { startOfWeek } from '$lib/dates'
   import Icon from '@iconify/svelte'
   import { onMount } from 'svelte'
   import { goto } from '$app/navigation'
   import { listen } from '@tauri-apps/api/event'
+  import { openUrl } from '@tauri-apps/plugin-opener'
   import { api } from '$lib/tauri'
   import CalendarGrid from '$lib/components/calendar/CalendarGrid.svelte'
-  import CreateEventModal from '$lib/components/calendar/CreateEventModal.svelte'
-  import EventDetailModal from '$lib/components/calendar/EventDetailModal.svelte'
+  import MiniMonth from '$lib/components/calendar/MiniMonth.svelte'
   import type { CalendarEvent, CalendarView } from '$lib/components/calendar/types'
-  import type { PostEventInput, ProviderCalendar } from '$lib/tauri/types'
+  import type { EventDraft, EventScope, ProviderCalendar } from '$lib/tauri/types'
+  import { dialogOpen, openDialog } from '$lib/dialog'
   import { Button, IconButton, PaneGrid, Segmented, Select, Switch } from '$lib/components/ui'
   import ProviderIcon from '$lib/components/icons/ProviderIcon.svelte'
-  import { connections } from '$lib/calendar'
+  import { calendarSetting, canEdit, connections, eventMs, fetchRange, findGaps, joinable, joinUrl, mergeWindows, navigateDate, rangeLabel, SPAN_MAX, VIEW_LADDER, weekStartIndex, workingHours, type RangeWindow } from '$lib/calendar'
+  import { addDays } from '$lib/dates'
   import { formatDate, formatNumber, t } from '$lib/i18n.svelte'
   import { calendarCollapsedKey, layoutSettings, flag, toggleFlag } from '$lib/layoutSettings'
+  import { registerShortcut } from '$lib/shortcuts'
 
-  let events = $state<CalendarEvent[]>([])
+  const STALE_MS = 5 * 60 * 1000
+  const ROUTE = '/main/calendar'
+
+  let loaded = $state<Record<string, CalendarEvent>>({})
+  let windows = $state<RangeWindow[]>([])
+  let generation = 0
   let proposed = $state<CalendarEvent[]>([])
   let calendars = $state<ProviderCalendar[]>([])
   const groups = $derived(connections(calendars))
   let selected_date = $state(new Date())
   let current_view = $state<CalendarView>('week')
   let span = $state(1)
-  const SPAN_MAX: Partial<Record<CalendarView, number>> = { day: 14, week: 6, month: 6, year: 4 }
+  let agendaWeeks = $state(1)
+  let selected_id = $state<string | null>(null)
+  let now = $state(new Date())
   const spanOptions = $derived(Array.from({ length: SPAN_MAX[current_view] ?? 1 }, (_, i) => ({ value: String(i + 1), label: `×${i + 1}` })))
   let scanning = $state(false)
   let scanned = $state<number | null>(null)
   let exported = $state<string | null>(null)
   let failure = $state<string | null>(null)
+  let undo = $state<{ label: string; revert: () => Promise<void> } | null>(null)
 
-  let create_modal_visible = $state(false)
-  let create_modal_date = $state(new Date())
-  let detail_modal_visible = $state(false)
-  let detail_event = $state<CalendarEvent | null>(null)
+  const weekStart = $derived(weekStartIndex($layoutSettings))
+  const hours = $derived(workingHours($layoutSettings))
+  const hideWeekends = $derived(calendarSetting($layoutSettings, 'calendar.hideWeekends') === 'true')
+  const secondZone = $derived(calendarSetting($layoutSettings, 'calendar.secondTimeZone') || null)
 
   const VIEW_OPTIONS = $derived([
     { value: 'year', label: t('calendar.view.year') },
@@ -49,73 +58,120 @@
   $effect(() => {
     current_view
     span = 1
+    agendaWeeks = 1
   })
 
-  function windowOf(view: CalendarView, date: Date, count: number): { start: Date; end: Date } {
-    const y = date.getFullYear()
-    const m = date.getMonth()
-    if (view === 'year') return { start: new Date(y, 0, 1), end: new Date(y + count, 0, 1) }
-    if (view === 'quarter') return { start: new Date(y, Math.floor(m / 3) * 3, 1), end: new Date(y, Math.floor(m / 3) * 3 + 3, 1) }
-    if (view === 'month') return { start: new Date(y, m, 1), end: new Date(y, m + count, 1) }
-    if (view === 'week' || view === 'agenda') {
-      const start = startOfWeek(date)
-      return { start, end: new Date(start.getFullYear(), start.getMonth(), start.getDate() + 7 * (view === 'agenda' ? 1 : count)) }
+  const count = $derived(current_view === 'agenda' ? agendaWeeks : span)
+  const gridSpan = $derived(current_view === 'agenda' ? agendaWeeks : span)
+  const headerLabel = $derived(rangeLabel(current_view, selected_date, count, weekStart))
+  const range = $derived(fetchRange(current_view, selected_date, count, weekStart))
+  const rangeKey = $derived(`${range.start.getTime()}:${range.end.getTime()}`)
+
+  const events = $derived.by(() => {
+    const start = range.start.getTime()
+    const end = range.end.getTime()
+    return Object.values(loaded)
+      .filter((event) => {
+        const span = eventMs(event)
+        return span.start < end && span.end > start
+      })
+      .sort((a, b) => a.starts_at.localeCompare(b.starts_at))
+  })
+  const allLoaded = $derived(Object.values(loaded))
+  const selectedEvent = $derived(selected_id ? (loaded[selected_id] ?? null) : null)
+  const joinNow = $derived(events.find((event) => joinable(event, now)) ?? null)
+
+  function replaceRange(startMs: number, endMs: number, list: CalendarEvent[]) {
+    const next: Record<string, CalendarEvent> = {}
+    for (const event of Object.values(loaded)) {
+      const span = eventMs(event)
+      if (!(span.start < endMs && span.end > startMs)) next[event.id] = event
     }
-    const start = new Date(y, m, date.getDate())
-    return { start, end: new Date(y, m, date.getDate() + count) }
+    for (const event of list) next[event.id] = event
+    loaded = next
   }
 
-  let headerLabel = $derived.by(() => {
-    const { start, end } = windowOf(current_view, selected_date, span)
-    const last = new Date(end.getTime() - 1)
-    const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
-    if (current_view === 'year') return span > 1 ? `${start.getFullYear()} – ${last.getFullYear()}` : String(start.getFullYear())
-    if (current_view === 'quarter') return `Q${Math.floor(start.getMonth() / 3) + 1} ${start.getFullYear()}`
-    if (current_view === 'month') return span > 1 ? `${cap(formatDate(start, { month: 'short', year: 'numeric' }))} – ${cap(formatDate(last, { month: 'short', year: 'numeric' }))}` : cap(formatDate(start, { month: 'long', year: 'numeric' }))
-    if (current_view === 'day' && span === 1) return cap(formatDate(start, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))
-    return `${cap(formatDate(start, { day: 'numeric', month: 'short' }))} – ${cap(formatDate(last, { day: 'numeric', month: 'short', year: 'numeric' }))}`
-  })
+  async function load(start: Date, end: Date, visible: boolean) {
+    const gaps = findGaps(windows, start.getTime(), end.getTime(), STALE_MS, Date.now())
+    if (gaps.length === 0) return
+    const mine = generation
+    for (const gap of gaps) {
+      try {
+        const list = await api.getEvents({ start: new Date(gap.startMs).toISOString(), end: new Date(gap.endMs).toISOString() })
+        if (mine !== generation) return
+        replaceRange(gap.startMs, gap.endMs, list)
+        windows = mergeWindows([...windows, { startMs: gap.startMs, endMs: gap.endMs, loadedAt: Date.now() }])
+        failure = visible ? null : failure
+      } catch (e) {
+        if (visible) failure = String(e)
+        return
+      }
+    }
+  }
 
-  let range = $derived.by(() => {
-    const { start, end } = windowOf(current_view, selected_date, span)
-    const lead = current_view === 'month' || current_view === 'quarter' || current_view === 'year' ? 7 : 0
-    const from = new Date(start.getFullYear(), start.getMonth(), start.getDate() - lead)
-    const to = new Date(end.getFullYear(), end.getMonth(), end.getDate() + lead)
-    to.setMilliseconds(-1)
-    return { start: from.toISOString(), end: to.toISOString() }
-  })
+  async function loadVisible() {
+    const { start, end } = range
+    await load(start, end, true)
+    const before = fetchRange(current_view, navigateDate(current_view, selected_date, -1, count), count, weekStart)
+    const after = fetchRange(current_view, navigateDate(current_view, selected_date, 1, count), count, weekStart)
+    load(before.start, before.end, false)
+    load(after.start, after.end, false)
+  }
 
   async function reload() {
-    failure = null
+    generation += 1
+    windows = []
     try {
-      const [visible, pending, known] = await Promise.all([api.getEvents({ start: range.start, end: range.end }), api.getProposedEvents(), api.getCalendars()])
-      events = visible
+      const [pending, known] = await Promise.all([api.getProposedEvents(), api.getCalendars()])
       proposed = pending
       calendars = known
     } catch (e) {
       failure = String(e)
     }
+    await loadVisible()
   }
 
   $effect(() => {
-    range
-    reload()
+    rangeKey
+    loadVisible()
   })
 
   onMount(() => {
     let dispose: (() => void) | undefined
     listen('events-updated', () => reload()).then((off) => (dispose = off))
-    return () => dispose?.()
+    reload()
+    const tick = setInterval(() => (now = new Date()), 30000)
+    registerShortcut({ key: 't', route: ROUTE, description: 'calendar.shortcut.today', category: 'app.shortcutCategory.navigation', action: () => !sheetOpen() && (selected_date = new Date()) })
+    registerShortcut({ key: 'k', route: ROUTE, description: 'calendar.shortcut.previous', category: 'app.shortcutCategory.navigation', action: () => !sheetOpen() && navigate(-1) })
+    registerShortcut({ key: 'j', route: ROUTE, description: 'calendar.shortcut.next', category: 'app.shortcutCategory.navigation', action: () => !sheetOpen() && navigate(1) })
+    VIEW_LADDER.forEach((view, i) => registerShortcut({ key: String(i + 1), route: ROUTE, description: 'calendar.shortcut.view', category: 'app.shortcutCategory.view', action: () => !sheetOpen() && (current_view = view) }))
+    registerShortcut({ key: 'n', route: ROUTE, description: 'calendar.shortcut.new', category: 'app.shortcutCategory.navigation', action: () => !sheetOpen() && handleCreate(nextSlot()) })
+    registerShortcut({ key: 'Enter', route: ROUTE, description: 'calendar.shortcut.open', category: 'app.shortcutCategory.navigation', action: () => !sheetOpen() && !!selectedEvent && handleEventClick(selectedEvent) })
+    registerShortcut({ key: 'Delete', route: ROUTE, description: 'calendar.shortcut.delete', category: 'app.shortcutCategory.navigation', action: deleteSelected })
+    registerShortcut({ key: 'Backspace', route: ROUTE, description: 'calendar.shortcut.delete', category: 'app.shortcutCategory.navigation', action: deleteSelected })
+    registerShortcut({ key: 'Escape', route: ROUTE, description: 'calendar.shortcut.clear', category: 'app.shortcutCategory.navigation', action: () => (sheetOpen() || !selected_id ? false : ((selected_id = null), true)) })
+    registerShortcut({ key: 'ArrowUp', route: ROUTE, description: 'calendar.shortcut.earlier', category: 'app.shortcutCategory.navigation', action: () => shiftSelected(-15 * 60 * 1000, 0) })
+    registerShortcut({ key: 'ArrowDown', route: ROUTE, description: 'calendar.shortcut.later', category: 'app.shortcutCategory.navigation', action: () => shiftSelected(15 * 60 * 1000, 0) })
+    registerShortcut({ key: 'ArrowLeft', route: ROUTE, description: 'calendar.shortcut.dayBefore', category: 'app.shortcutCategory.navigation', action: () => shiftSelected(0, -1) })
+    registerShortcut({ key: 'ArrowRight', route: ROUTE, description: 'calendar.shortcut.dayAfter', category: 'app.shortcutCategory.navigation', action: () => shiftSelected(0, 1) })
+    return () => {
+      dispose?.()
+      clearInterval(tick)
+    }
   })
 
-  function navigateDate(direction: number) {
-    const next = new Date(selected_date)
-    if (current_view === 'year') next.setFullYear(next.getFullYear() + direction * span)
-    else if (current_view === 'quarter') next.setMonth(next.getMonth() + direction * 3)
-    else if (current_view === 'month') next.setMonth(next.getMonth() + direction * span)
-    else if (current_view === 'week' || current_view === 'agenda') next.setDate(next.getDate() + direction * 7 * (current_view === 'agenda' ? 1 : span))
-    else next.setDate(next.getDate() + direction * span)
-    selected_date = next
+  function sheetOpen(): boolean {
+    return dialogOpen()
+  }
+
+  function nextSlot(): Date {
+    const at = new Date()
+    at.setMinutes(Math.ceil(at.getMinutes() / 15) * 15, 0, 0)
+    return at
+  }
+
+  function navigate(direction: number) {
+    selected_date = navigateDate(current_view, selected_date, direction, current_view === 'agenda' ? 1 : span)
   }
 
   function zoomTo(view: CalendarView, date: Date) {
@@ -123,28 +179,78 @@
     selected_date = date
   }
 
-  function handleCreate(date: Date) {
-    create_modal_date = date
-    create_modal_visible = true
+  async function handleCreate(start: Date, end: Date | null = null, all_day = false, title = '', conversation_id: string | null = null) {
+    const result = await openDialog<{ created: number; failures: string[] }>(
+      'event-create',
+      { initial_date: start.toISOString(), initial_end: end?.toISOString() ?? null, initial_all_day: all_day, initial_title: title, conversation_id, working_hours: hours },
+      { width: 480, height: 640, label: t('calendar.create.title') }
+    )
+    if (!result) return
+    if (result.failures.length) failure = t('calendar.page.partialCreate', { count: result.created, failures: result.failures.join('; ') })
+    await reload()
   }
 
-  function handleEventClick(event: CalendarEvent) {
-    detail_event = event
-    detail_modal_visible = true
+  function handleDrop(conversation_id: string, name: string, at: Date) {
+    handleCreate(at, null, false, name, conversation_id)
   }
 
-  async function handleEventCreate(input: PostEventInput) {
+  async function handleEventClick(event: CalendarEvent) {
+    selected_id = event.id
+    const result = await openDialog<{ changed: boolean }>('event-detail', { event_id: event.id, starts_at: event.starts_at, ends_at: event.ends_at }, { width: 480, height: 640, label: event.title })
+    if (result?.changed) await reload()
+  }
+
+  function apply(id: string, patch: Partial<CalendarEvent>) {
+    const current = loaded[id]
+    if (!current) return
+    loaded = { ...loaded, [id]: { ...current, ...patch } }
+  }
+
+  function draftOf(event: CalendarEvent, start: Date, end: Date): EventDraft {
+    return { title: event.title, notes: event.notes, location: event.location, starts_at: start.toISOString(), ends_at: end.toISOString(), all_day: event.all_day, attendees: event.attendees, colour: event.colour, recurrence: event.recurrence }
+  }
+
+  function sourceIds(event: CalendarEvent): string[] {
+    const ids = event.sources.map((s) => s.event_id)
+    return ids.length ? ids : [event.id]
+  }
+
+  async function moveEvent(event: CalendarEvent, start: Date, end: Date, undoable = true) {
+    if (!canEdit(event)) return
+    const previous = { starts_at: event.starts_at, ends_at: event.ends_at }
+    const draft = draftOf(event, start, end)
+    generation += 1
+    apply(event.id, { starts_at: draft.starts_at, ends_at: draft.ends_at as string })
     try {
-      const result = await api.postEvent(input)
-      if (result.failures.length) failure = t('calendar.page.partialCreate', { count: result.events.length, failures: result.failures.join('; ') })
-      await reload()
+      for (const id of sourceIds(event)) await api.putEvent({ event_id: id, draft, scope: 'this' })
+      const moved = { ...event, starts_at: draft.starts_at, ends_at: draft.ends_at as string }
+      undo = undoable ? { label: t('calendar.page.moved', { title: event.title, time: formatDate(start, { weekday: 'short', hour: '2-digit', minute: '2-digit' }) }), revert: () => moveEvent(moved, new Date(previous.starts_at), new Date(previous.ends_at), false) } : null
     } catch (e) {
+      apply(event.id, previous)
       failure = String(e)
     }
   }
 
+  function shiftSelected(ms: number, days: number): boolean {
+    const event = selectedEvent
+    if (sheetOpen() || !event || !canEdit(event)) return false
+    const { start, end } = eventMs(event)
+    moveEvent(event, addDays(new Date(start + ms), days), addDays(new Date(end + ms), days))
+    return true
+  }
+
+  function deleteSelected(): boolean {
+    const event = selectedEvent
+    if (sheetOpen() || !event || !canEdit(event)) return false
+    if (event.recurrence || event.series_id) {
+      handleEventClick(event)
+      return true
+    }
+    remove(event, 'this')
+    return true
+  }
+
   async function setStatus(event: CalendarEvent, status: 'confirmed' | 'dismissed') {
-    detail_modal_visible = false
     try {
       await api.putEvent({ event_id: event.id, status })
       await reload()
@@ -162,22 +268,16 @@
     }
   }
 
-  async function unmerge(event: CalendarEvent) {
-    detail_modal_visible = false
+  async function remove(event: CalendarEvent, scope: EventScope) {
+    generation += 1
+    const { [event.id]: gone, ...rest } = loaded
+    loaded = rest
+    if (selected_id === event.id) selected_id = null
     try {
-      await api.putEventMerge(event.sources.map((s) => s.event_id), false)
+      for (const id of sourceIds(event)) await api.deleteEvent(id, scope)
       await reload()
     } catch (e) {
-      failure = String(e)
-    }
-  }
-
-  async function remove(event: CalendarEvent) {
-    detail_modal_visible = false
-    try {
-      await api.deleteEvent(event.id)
-      await reload()
-    } catch (e) {
+      if (gone) loaded = { ...loaded, [event.id]: gone }
       failure = String(e)
     }
   }
@@ -203,11 +303,24 @@
     }
   }
 
+  async function revert() {
+    const pending = undo
+    undo = null
+    if (pending) await pending.revert()
+  }
+
   function proposedTime(event: CalendarEvent): string {
     const d = new Date(event.starts_at)
     const day = formatDate(d, { weekday: 'short', day: 'numeric', month: 'short' })
     return event.all_day ? day : `${day} ${formatDate(d, { hour: '2-digit', minute: '2-digit' })}`
   }
+
+  function pickDay(date: Date) {
+    selected_date = date
+    if (current_view === 'year' || current_view === 'quarter') current_view = 'month'
+  }
+
+  const bannerKind = $derived(failure ? 'failure' : undo ? 'undo' : exported ? 'exported' : null)
 </script>
 
 <PaneGrid name="calendar" class="bg-paper" panes={[{ key: 'grid' }, { key: 'calendars', size: '22rem', min: '16rem', max: '36vw', edge: 'start' }]}>
@@ -216,9 +329,13 @@
   <div class="flex min-h-0 min-w-0 flex-1 flex-col">
     <header class="flex h-12 shrink-0 items-center gap-1 border-b border-line px-4 pt-1">
       <h1 data-testid="calendar-title" class="mr-2 text-[15px] font-semibold tracking-tight text-ink">{headerLabel}</h1>
-      <IconButton testid="calendar-prev" icon="lucide:chevron-left" label={t('common.previous')} onclick={() => navigateDate(-1)} />
-      <IconButton testid="calendar-next" icon="lucide:chevron-right" label={t('common.next')} onclick={() => navigateDate(1)} />
+      <IconButton testid="calendar-prev" icon="lucide:chevron-left" label={t('common.previous')} onclick={() => navigate(-1)} />
+      <IconButton testid="calendar-next" icon="lucide:chevron-right" label={t('common.next')} onclick={() => navigate(1)} />
       <Button testid="calendar-today" size="sm" onclick={() => (selected_date = new Date())}>{t('common.today')}</Button>
+      {#if joinNow}
+        {@const url = joinUrl(joinNow) as string}
+        <Button testid="calendar-join-now" size="sm" variant="primary" icon="lucide:video" class="ml-2" onclick={() => openUrl(url).catch(() => {})}>{t('calendar.page.joinNow', { title: joinNow.title })}</Button>
+      {/if}
       <div class="ml-auto flex items-center gap-1">
         <Segmented testid="calendar-view" bind:value={current_view} options={VIEW_OPTIONS} size="sm" label={t('calendar.page.view')} />
         {#if (SPAN_MAX[current_view] ?? 1) > 1}
@@ -231,33 +348,54 @@
           {/if}
         </Button>
         <Button testid="calendar-export" icon="lucide:download" onclick={exportIcs}>{t('calendar.page.export')}</Button>
-        <Button testid="calendar-create" variant="primary" icon="lucide:plus" onclick={() => handleCreate(new Date())}>{t('calendar.create.title')}</Button>
+        <Button testid="calendar-create" variant="primary" icon="lucide:plus" onclick={() => handleCreate(nextSlot())}>{t('calendar.create.title')}</Button>
       </div>
     </header>
 
-    {#if failure || exported}
-      <div data-testid="calendar-banner" data-kind={failure ? 'failure' : 'exported'} class="flex shrink-0 items-center gap-2 border-b border-line px-4 py-1.5 text-[12.5px] {failure ? 'text-error-500' : 'text-ink-3'}">
+    {#if bannerKind}
+      <div data-testid="calendar-banner" data-kind={bannerKind} class="flex shrink-0 items-center gap-2 border-b border-line px-4 py-1.5 text-[12.5px] {failure ? 'text-error-500' : 'text-ink-3'}">
         {#if failure}
           {failure}
+        {:else if undo}
+          {undo.label}
+          <Button testid="calendar-undo" size="sm" variant="secondary" icon="lucide:undo-2" onclick={revert}>{t('calendar.page.undo')}</Button>
         {:else}
           {t('calendar.page.exportedTo')} <span data-testid="calendar-exported" class="font-mono">{exported}</span>
         {/if}
-        <IconButton class="ml-auto" size="sm" icon="lucide:x" label={t('common.dismiss')} onclick={() => { failure = null; exported = null }} />
+        <IconButton class="ml-auto" size="sm" icon="lucide:x" label={t('common.dismiss')} onclick={() => { failure = null; exported = null; undo = null }} />
       </div>
     {/if}
 
     <div class="min-h-0 flex-1">
-      <CalendarGrid {events} view={current_view} {span} {selected_date} oncreate={handleCreate} oneventclick={handleEventClick} onzoom={zoomTo} />
+      <CalendarGrid
+        {events}
+        view={current_view}
+        span={gridSpan}
+        {selected_date}
+        week_start={weekStart}
+        working_hours={hours}
+        hide_weekends={hideWeekends}
+        second_time_zone={secondZone}
+        {selected_id}
+        oncreate={handleCreate}
+        oneventclick={handleEventClick}
+        onselect={(event) => (selected_id = event?.id ?? null)}
+        onmove={(event, start, end) => moveEvent(event, start, end)}
+        ondrop={handleDrop}
+        onmore={() => (agendaWeeks += 1)}
+        onzoom={zoomTo}
+      />
     </div>
   </div>
   {:else}
   <aside class="flex min-h-0 flex-1 flex-col">
+    <MiniMonth {selected_date} events={allLoaded} week_start={weekStart} onpick={pickDay} />
     {#if groups.length > 0}
       <div class="flex h-12 shrink-0 items-center gap-2 px-5 pt-1">
         <h2 class="text-[14px] font-semibold text-ink">{t('calendar.page.calendars')}</h2>
         <span class="font-mono text-[11px] text-ink-3">{calendars.filter((c) => c.enabled).length}/{calendars.length}</span>
       </div>
-      <div class="max-h-[45%] shrink-0 overflow-y-auto border-b border-line px-5 pb-3">
+      <div class="max-h-[40%] shrink-0 overflow-y-auto border-b border-line px-5 pb-3">
         {#each groups as group (group.provider_id)}
           {@const folded = flag($layoutSettings, calendarCollapsedKey(group.provider_id))}
           {@const on = group.calendars.filter((c) => c.enabled).length}
@@ -314,7 +452,3 @@
   {/if}
   {/snippet}
 </PaneGrid>
-
-<CreateEventModal initial_date={create_modal_date} visible={create_modal_visible} {calendars} onclose={() => (create_modal_visible = false)} oncreate={handleEventCreate} />
-
-<EventDetailModal event={detail_event} visible={detail_modal_visible} onclose={() => (detail_modal_visible = false)} onstatus={setStatus} ondelete={remove} onunmerge={unmerge} />

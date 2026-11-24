@@ -6,13 +6,38 @@ default:
     @just --list
 
 dev:
-    pnpm tauri dev
+    pnpm tauri dev -- --features mock
 
 debug:
-    CHATNIP_HOME={{justfile_directory()}}/.debug CHATNIP_USE_DEBUG=true pnpm tauri dev
+    CHATNIP_HOME={{justfile_directory()}}/.debug CHATNIP_USE_DEBUG=true pnpm tauri dev -- --features mock
 
 build:
     pnpm tauri build
+
+install:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    pnpm tauri build --bundles app
+    built=src-tauri/target/release/bundle/macos/Chatnip.app
+    app=/Applications/Chatnip.app
+    if [ -d "$app" ]; then
+        aside="$HOME/Library/Application Support/com.slyotis.chatnip/backup/$(date +%Y%m%d-%H%M%S)"
+        mkdir -p "$aside"
+        mv "$app" "$aside/Chatnip.app"
+        echo "moved the previous app to $aside"
+    fi
+    ditto "$built" "$app"
+    lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+    "$lsregister" -u "$PWD/$built" >/dev/null 2>&1 || true
+    "$lsregister" -dump 2>/dev/null | awk '/^[[:space:]]*path:[[:space:]]*\/Volumes\/dmg\..*[Cc]hatnip\.app/ { print $2 }' | while read -r stale; do "$lsregister" -u "$stale" >/dev/null 2>&1 || true; done
+    "$lsregister" -f "$app" >/dev/null 2>&1 || true
+    "$app/Contents/MacOS/chatnip" path install
+    chatnip="$HOME/.local/bin/chatnip"
+    "$chatnip" skill install
+    "$chatnip" plugin install
+    "$chatnip" plugin desktop
+    "$chatnip" plugin status
+    echo "Installed."
 
 check:
     {{cargo}} check --manifest-path src-tauri/Cargo.toml
@@ -26,7 +51,7 @@ test:
     just test-frontend
 
 test-rust:
-    cd src-tauri && {{cargo}} test --bin chatnip
+    cd src-tauri && {{cargo}} test --bin chatnip --features mock
 
 test-frontend:
     pnpm exec vitest run
@@ -34,7 +59,7 @@ test-frontend:
 test-e2e *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    bin=$(lockf -k /tmp/chatnip-e2e-build.lock bash -c 'pnpm exec vite build >&2 && cd src-tauri && CARGO_TARGET_DIR=target/e2e {{cargo}} test --features webdriver,tauri/custom-protocol --test e2e --no-run --message-format=json-render-diagnostics' | jq -r 'select(.executable != null and .target.name == "e2e") | .executable')
+    bin=$(lockf -k /tmp/chatnip-e2e-build.lock bash -c 'pnpm exec vite build >&2 && cd src-tauri && CARGO_TARGET_DIR=target/e2e {{cargo}} test --features webdriver,tauri/custom-protocol,mock --test e2e --no-run --message-format=json-render-diagnostics' | jq -r 'select(.executable != null and .target.name == "e2e") | .executable')
     cd src-tauri && "$bin" --test-threads=1 {{args}}
 
 test-all:

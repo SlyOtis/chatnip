@@ -15,13 +15,9 @@ export interface SearchModalData {
 export interface ImageModalData {
   source: string;
   alt?: string;
+  mime?: string;
   width?: number;
   height?: number;
-}
-export interface DetailsModalData {
-  conversation_id?: string;
-  message_id?: string;
-  type?: 'conversation' | 'message' | 'user';
 }
 export interface ImageUploadModalData {
   currentImage?: string | null;
@@ -57,16 +53,4 @@ export interface ShortcutsModalData {
 }
 export interface ChannelBrowserModalData {
   browseChannels: true;
-}
-export interface ModalsState {
-  search: SearchModalData | null
-  image: ImageModalData | null
-  details: DetailsModalData | null
-  isOpen: boolean
-  imageUpload: ImageUploadModalData | null
-  emailCompose: EmailComposeModalData | null
-  discuss: DiscussModalData | null
-  setStatus: StatusModalData | null
-  shortcuts: ShortcutsModalData | null
-  channelBrowser: ChannelBrowserModalData | null
 }

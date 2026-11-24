@@ -11,13 +11,14 @@
 
 <script lang="ts">
   import Icon from '@iconify/svelte'
-  import { onMount } from 'svelte'
+  import { getContext, onMount } from 'svelte'
   import Sheet from './Sheet.svelte'
   import Field from './Field.svelte'
   import Button from './Button.svelte'
   import { loadIconBank, searchIcons } from '$lib/icons'
   import { t } from '$lib/i18n.svelte'
-  import { anchored, type Box } from '$lib/popover'
+  import type { Box } from '$lib/popover'
+  import { openDialog } from '$lib/dialog'
 
   interface Props {
     label?: string
@@ -26,12 +27,14 @@
     resetLabel?: string
     options?: Choice[]
     at?: Box | null
-    onpick: (value: string | null) => void
-    onclose: () => void
+    onpick?: (value: string | null) => void
+    onclose?: () => void
+    onresult?: (result: { value: string | null }) => void
   }
 
-  let { label, value = null, fallback, resetLabel, options, at = null, onpick, onclose }: Props = $props()
+  let { label, value = null, fallback, resetLabel, options, at = null, onpick, onclose, onresult }: Props = $props()
 
+  const inDialog = getContext<boolean | undefined>('dialog') === true
   const LIMIT = 200
 
   let names = $state<string[]>([])
@@ -55,6 +58,14 @@
   const current = $derived(options?.find((choice) => choice.value === value) ?? null)
 
   onMount(() => {
+    if (!inDialog) {
+      openDialog<{ value: string | null }>('icon-picker', { label, value, fallback, resetLabel, options }, { width: options ? 480 : 544, height: options ? 480 : 600, label: label ?? t('app.iconPicker.title') })
+        .then((result) => {
+          if (result) onpick?.(result.value)
+        })
+        .finally(() => onclose?.())
+      return
+    }
     if (options) return
     loadIconBank()
       .then((bank) => (names = bank))
@@ -71,8 +82,7 @@
   })
 
   function pick(next: string | null) {
-    onpick(next)
-    onclose()
+    onresult?.({ value: next })
   }
 
   function columns(): number {
@@ -183,13 +193,9 @@
 {#snippet footer()}
     <span class="text-[12px] text-ink-3">{options ? t('app.select.shown', { shown: choices.length, total: options.length }) : t('app.iconPicker.shown', { shown: icons.length, total: names.length })}</span>
     <span class="ml-auto"></span>
-    <Button size="sm" keys="esc" onclick={onclose}>{t('common.close')}</Button>
+    <Button size="sm" keys="esc" onclick={() => onclose?.()}>{t('common.close')}</Button>
 {/snippet}
 
-{#if at}
-  <div use:anchored={{ at, side: 'below', align: 'start', onclose }}>
-    <Sheet label={label ?? t('app.iconPicker.title')} width="min(30rem, 90vw)" anchored testid={options ? 'select-dialog' : 'icon-picker'} {onclose} {footer}>{@render body()}</Sheet>
-  </div>
-{:else}
-  <Sheet label={label ?? t('app.iconPicker.title')} width="34rem" testid={options ? 'select-dialog' : 'icon-picker'} {onclose} {footer}>{@render body()}</Sheet>
+{#if inDialog}
+  <Sheet label={label ?? t('app.iconPicker.title')} width="34rem" testid={options ? 'select-dialog' : 'icon-picker'} onclose={() => onclose?.()} {footer}>{@render body()}</Sheet>
 {/if}

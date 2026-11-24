@@ -75,6 +75,18 @@ pub const MAIL_SEND_NOTICE: &str = "mail.send_notice";
 pub const MAIL_DRAFT_NOTICE: &str = "mail.draft_notice";
 pub const MAIL_DELAY_ACTIONS: &str = "mail.delay_actions";
 pub const MAIL_QUIT_POLICY: &str = "mail.quit_policy";
+pub const NOTIFICATIONS_ENABLED: &str = "notifications.enabled";
+pub const NOTIFICATIONS_MESSAGES: &str = "notifications.messages";
+pub const NOTIFICATIONS_MENTIONS: &str = "notifications.mentions";
+pub const NOTIFICATIONS_MAIL: &str = "notifications.mail";
+pub const NOTIFICATIONS_CALENDAR: &str = "notifications.calendar";
+pub const NOTIFICATIONS_REMINDERS: &str = "notifications.reminders";
+pub const NOTIFICATIONS_SENDS: &str = "notifications.sends";
+pub const NOTIFICATIONS_SYNC: &str = "notifications.sync";
+pub const NOTIFICATIONS_PREFIX: &str = "notifications.";
+pub const TRAY_ENABLED: &str = "tray.enabled";
+pub const TRAY_CLOSE_TO_TRAY: &str = "tray.close_to_tray";
+pub const TRAY_PREFIX: &str = "tray.";
 pub const FEATURE_PREFIX: &str = "ai.feature.";
 pub const FEATURE_CONNECTION: &str = "connection";
 pub const FEATURE_MODEL: &str = "model";
@@ -84,7 +96,17 @@ pub const APPEARANCE_PREFIX: &str = "appearance.";
 pub const LAYOUT_PREFIXES: [&str; 4] = ["sidebar.", "list.", "messages.", "shortcuts."];
 pub const ACTION_MOCK_PREFIX: &str = "actions.mock.";
 pub const MAIL_IMAGES_PREFIX: &str = "mail.images.";
-pub const KEYS: [&str; 70] = [
+pub const KEYS: [&str; 80] = [
+    NOTIFICATIONS_ENABLED,
+    NOTIFICATIONS_MESSAGES,
+    NOTIFICATIONS_MENTIONS,
+    NOTIFICATIONS_MAIL,
+    NOTIFICATIONS_CALENDAR,
+    NOTIFICATIONS_REMINDERS,
+    NOTIFICATIONS_SENDS,
+    NOTIFICATIONS_SYNC,
+    TRAY_ENABLED,
+    TRAY_CLOSE_TO_TRAY,
     APP_LOCALE,
     OUTBOUND_WAIT_FOR_NETWORK,
     APP_LAST_ROUTE,
@@ -169,7 +191,17 @@ const SEED_FROM_ENV: [(&str, &str); 9] = [
     (MOCK_ENABLED, "CHATNIP_USE_DEBUG"),
 ];
 
-pub const DEFAULTS: [(&str, &str); 31] = [
+pub const DEFAULTS: [(&str, &str); 41] = [
+    (NOTIFICATIONS_ENABLED, "true"),
+    (NOTIFICATIONS_MESSAGES, "true"),
+    (NOTIFICATIONS_MENTIONS, "true"),
+    (NOTIFICATIONS_MAIL, "true"),
+    (NOTIFICATIONS_CALENDAR, "true"),
+    (NOTIFICATIONS_REMINDERS, "true"),
+    (NOTIFICATIONS_SENDS, "true"),
+    (NOTIFICATIONS_SYNC, "true"),
+    (TRAY_ENABLED, "true"),
+    (TRAY_CLOSE_TO_TRAY, "true"),
     (ASSISTANT_BINARY, "claude"),
     (INTELLIGENCE_TIMEOUT_SECONDS, "120"),
     (OLLAMA_HOST, "http://localhost:11434"),
@@ -310,6 +342,10 @@ impl AppSetting {
         Ok(Self::get(pool, key).await?.unwrap_or_else(|| get_default(key).unwrap_or_default().to_string()))
     }
 
+    pub async fn get_bool(pool: &Pool<Sqlite>, key: &str) -> Result<bool, String> {
+        Ok(Self::get_value(pool, key).await?.trim() == "true")
+    }
+
     pub async fn get_u64(pool: &Pool<Sqlite>, key: &str) -> Result<u64, String> {
         Ok(Self::get(pool, key)
             .await?
@@ -402,6 +438,9 @@ impl AppSetting {
 
     pub async fn seed_from_env(pool: &Pool<Sqlite>) -> Result<(), String> {
         for (key, env_name) in SEED_FROM_ENV {
+            if !cfg!(any(feature = "mock", test)) && key.starts_with("mock.") {
+                continue;
+            }
             if Self::get(pool, key).await?.is_some() {
                 continue;
             }

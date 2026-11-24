@@ -1,15 +1,17 @@
 use crate::models::calendar::Calendar as ProviderCalendar;
 use crate::models::event::{Event, EventDraft, EventSource, ORIGIN_MANUAL, ORIGIN_PARSED, STATUS_CONFIRMED, STATUS_PROPOSED};
+use crate::models::{BusySpan, FreeBusy, Profile};
 use crate::providers::models::{Provider, ProviderAuth};
-use crate::providers::traits::{NewRemoteEvent, ProviderTrait};
-use std::collections::HashMap;
-use std::sync::Arc;
-use uuid::Uuid;
-use chrono::{DateTime, Utc};
+use crate::providers::traits::{NewRemoteEvent, ProviderTrait, RemoteEvent};
+use chrono::{DateTime, Local, Utc};
 use icalendar::{Calendar, Component, EventLike};
 use regex::Regex;
+use serde::{Deserialize, Serialize};
 use sqlx::{Pool, Sqlite};
+use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::OnceLock;
+use uuid::Uuid;
 
 fn time_hint() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
@@ -34,6 +36,8 @@ pub fn draft_from_value(item: &serde_json::Value) -> EventDraft {
         ends_at: item["ends_at"].as_str().map(String::from),
         all_day: item["all_day"].as_bool().unwrap_or(false),
         attendees: item["attendees"].as_array().cloned().unwrap_or_default().iter().filter_map(|a| a.as_str().map(String::from)).collect(),
+        recurrence: item["recurrence"].as_str().filter(|r| !r.trim().is_empty()).map(String::from),
+        colour: item["colour"].as_str().filter(|c| !c.trim().is_empty()).map(String::from),
     }
 }
 
@@ -52,10 +56,62 @@ pub async fn post_found_event(pool: &Pool<Sqlite>, profile_id: &str, item: &serd
     Event::post(pool, profile_id, &draft, origin, status, confidence, message_id, conversation_id).await.map(Some)
 }
 
+pub async fn drafts_from_text(pool: &Pool<Sqlite>, text: &str) -> Result<Vec<EventDraft>, String> {
+    let profile = Profile::get_active(pool).await?.ok_or_else(|| "No active profile".to_string())?;
+    let now = Local::now();
+    let extra = serde_json::json!({
+        "message": {
+            "date": now.to_rfc3339(),
+            "tz_offset": now.format("%:z").to_string(),
+            "conversation_name": "",
+            "from_name": profile.name,
+            "from_email": "",
+            "subject": "",
+            "text": text,
+        }
+    });
+    let run = crate::services::intelligence_service::run(pool, "parse_events", &serde_json::Value::Null, None, extra, None).await?;
+    Ok(run.output["events"].as_array().cloned().unwrap_or_default().iter().map(draft_from_value).filter(|d| !d.title.trim().is_empty() && !d.starts_at.trim().is_empty()).collect())
+}
+
 pub const SYNC_DAYS_BACK: i64 = 30;
 pub const SYNC_DAYS_AHEAD: i64 = 90;
+pub const ON_DEMAND_DAYS_MAX: i64 = 366;
 pub const LOCAL_TARGET: &str = "local";
+pub const SCOPE_THIS: &str = "this";
 const SAME_START_SECONDS: i64 = 60;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SyncWindow {
+    pub cursor: Option<String>,
+    pub from: String,
+    pub to: String,
+}
+
+pub fn window_key(calendar_external_id: &str) -> String {
+    format!("calendar:{}", calendar_external_id)
+}
+
+pub fn window_of(cursors: &HashMap<String, String>, calendar_external_id: &str) -> Option<SyncWindow> {
+    cursors.get(&window_key(calendar_external_id)).and_then(|v| serde_json::from_str(v).ok())
+}
+
+pub fn rrule_with_until(rule: &str, until: Option<&str>) -> String {
+    let mut parts: Vec<String> = rule
+        .split(';')
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .filter(|p| {
+            let key = p.split('=').next().unwrap_or("").to_uppercase();
+            key != "UNTIL" && key != "COUNT"
+        })
+        .map(String::from)
+        .collect();
+    if let Some(until) = until {
+        parts.push(format!("UNTIL={}", until));
+    }
+    parts.join(";")
+}
 
 fn normalised_title(title: &str) -> String {
     let lower = title.to_lowercase();
@@ -110,23 +166,52 @@ pub fn merge_groups(events: &[Event]) -> Vec<Vec<usize>> {
         }
         r
     }
+    fn join(parent: &mut Vec<usize>, i: usize, j: usize) {
+        let (a, b) = (root(parent, i), root(parent, j));
+        if a != b {
+            parent[a] = b;
+        }
+    }
     let mut by_link: HashMap<&str, usize> = HashMap::new();
+    let mut by_uid: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut by_title: HashMap<(String, bool), Vec<usize>> = HashMap::new();
     for (i, event) in events.iter().enumerate() {
         if let Some(link) = event.link_id.as_deref() {
-            if let Some(&j) = by_link.get(link) {
-                let (a, b) = (root(&mut parent, i), root(&mut parent, j));
-                parent[a] = b;
-            } else {
-                by_link.insert(link, i);
+            match by_link.get(link) {
+                Some(&j) => join(&mut parent, i, j),
+                None => {
+                    by_link.insert(link, i);
+                }
+            }
+        }
+        if let Some(uid) = event.ical_uid.as_deref() {
+            by_uid.entry(uid).or_default().push(i);
+        }
+        let title = normalised_title(&event.title);
+        if !title.is_empty() {
+            by_title.entry((title, event.all_day)).or_default().push(i);
+        }
+    }
+    for members in by_uid.values() {
+        for (n, &i) in members.iter().enumerate() {
+            for &j in &members[n + 1..] {
+                if same_meeting(&events[i], &events[j]) {
+                    join(&mut parent, i, j);
+                }
             }
         }
     }
-    for i in 0..events.len() {
-        for j in (i + 1)..events.len() {
-            if same_meeting(&events[i], &events[j]) {
-                let (a, b) = (root(&mut parent, i), root(&mut parent, j));
-                if a != b {
-                    parent[a] = b;
+    let start_of = |i: usize| DateTime::parse_from_rfc3339(&events[i].starts_at).map(|d| d.timestamp()).unwrap_or(i64::MIN);
+    for members in by_title.values_mut() {
+        members.sort_by_key(|&i| start_of(i));
+        for (n, &i) in members.iter().enumerate() {
+            let limit = start_of(i) + SAME_START_SECONDS;
+            for &j in &members[n + 1..] {
+                if start_of(j) > limit {
+                    break;
+                }
+                if same_meeting(&events[i], &events[j]) {
+                    join(&mut parent, i, j);
                 }
             }
         }
@@ -152,12 +237,13 @@ fn source_of(event: &Event, calendars: &HashMap<String, ProviderCalendar>) -> Ev
         event_id: event.id.clone(),
         calendar_id: event.calendar_id.clone(),
         calendar_name: calendar.map(|c| c.name.clone()).unwrap_or_else(|| "Chatnip".to_string()),
-        colour: calendar.and_then(|c| c.colour.clone()),
+        colour: event.colour.clone().or_else(|| calendar.and_then(|c| c.colour.clone())),
         provider_id: event.provider_id.clone(),
         provider_type: calendar.map(|c| c.provider_type.clone()),
         provider_external_id: calendar.and_then(|c| c.provider_external_id.clone()),
         response_status: event.response_status.clone(),
         online_meeting_url: event.online_meeting_url.clone(),
+        can_write: calendar.map(|c| c.can_write).unwrap_or(true),
     }
 }
 
@@ -180,6 +266,9 @@ pub fn merge_events(events: Vec<Event>, calendars: &HashMap<String, ProviderCale
             if out.location.is_empty() {
                 out.location = members.iter().map(|e| e.location.clone()).find(|l| !l.is_empty()).unwrap_or_default();
             }
+            if out.colour.is_none() {
+                out.colour = members.iter().find_map(|e| e.colour.clone());
+            }
             let mut attendees: Vec<String> = Vec::new();
             for person in members.iter().flat_map(|e| e.attendees.iter()) {
                 if !attendees.iter().any(|a| a.eq_ignore_ascii_case(person)) {
@@ -194,6 +283,40 @@ pub fn merge_events(events: Vec<Event>, calendars: &HashMap<String, ProviderCale
     merged
 }
 
+pub const SOON_MINUTES: i64 = 10;
+
+fn announced() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
+    static SHOWN: OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+    SHOWN.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()))
+}
+
+pub async fn notify_soon(pool: &Pool<Sqlite>, profile_id: &str, now: DateTime<Utc>) -> Result<usize, String> {
+    let to = now + chrono::Duration::minutes(SOON_MINUTES);
+    let events = merged_between(pool, profile_id, &now.to_rfc3339(), &to.to_rfc3339(), false).await?;
+    let fresh: Vec<(Event, DateTime<Utc>)> = {
+        let mut shown = announced().lock().map_err(|_| "The announced events could not be read".to_string())?;
+        let live: std::collections::HashSet<String> = events.iter().map(|e| e.id.clone()).collect();
+        shown.retain(|id| live.contains(id));
+        events
+            .into_iter()
+            .filter(|e| e.status == STATUS_CONFIRMED && !e.all_day)
+            .filter_map(|e| DateTime::parse_from_rfc3339(&e.starts_at).ok().map(|s| (e, s.with_timezone(&Utc))))
+            .filter(|(e, starts)| *starts >= now && shown.insert(e.id.clone()))
+            .collect()
+    };
+    for (event, starts) in &fresh {
+        let mut parts = vec![starts.with_timezone(&Local).format("%H:%M").to_string()];
+        if !event.location.is_empty() {
+            parts.push(event.location.clone());
+        }
+        if event.online_meeting_url.is_some() || event.sources.iter().any(|s| s.online_meeting_url.is_some()) {
+            parts.push("Join from the calendar".to_string());
+        }
+        crate::services::notification_service::put(pool, crate::services::notification_service::KIND_CALENDAR, &format!("event:{}", event.id), &event.title, &parts.join(" · ")).await;
+    }
+    Ok(fresh.len())
+}
+
 pub async fn merged_between(pool: &Pool<Sqlite>, profile_id: &str, start: &str, end: &str, include_dismissed: bool) -> Result<Vec<Event>, String> {
     let events = Event::between(pool, profile_id, start, end, include_dismissed).await?;
     let calendars: HashMap<String, ProviderCalendar> = ProviderCalendar::for_profile(pool, profile_id).await?.into_iter().map(|c| (c.id.clone(), c)).collect();
@@ -204,6 +327,32 @@ pub async fn unmerge(pool: &Pool<Sqlite>, event_ids: &[String]) -> Result<(), St
     Event::put_link(pool, event_ids, None, true).await
 }
 
+async fn write_events(pool: &Pool<Sqlite>, provider: &Provider, batches: &[(ProviderCalendar, Vec<RemoteEvent>, Option<(String, String)>)], keep_calendars: Option<&[String]>) -> Result<usize, String> {
+    let mut changed = 0;
+    let mut tx = pool.begin().await.map_err(|e| format!("Failed to start the calendar write: {}", e))?;
+    for (calendar, events, prune) in batches {
+        let mut keep = Vec::new();
+        for event in events {
+            if let Some((id, was_changed)) = Event::put_remote(&mut *tx, &provider.profile_id, &provider.id, &calendar.id, event).await? {
+                if !id.is_empty() {
+                    keep.push(event.external_id.clone());
+                }
+                if was_changed {
+                    changed += 1;
+                }
+            }
+        }
+        if let Some((from, to)) = prune {
+            changed += Event::prune_remote(&mut *tx, &calendar.id, from, to, &keep).await?;
+        }
+    }
+    if let Some(keep_calendars) = keep_calendars {
+        changed += ProviderCalendar::prune(&mut *tx, &provider.id, keep_calendars).await?;
+    }
+    tx.commit().await.map_err(|e| format!("Failed to finish the calendar write: {}", e))?;
+    Ok(changed)
+}
+
 pub async fn sync_provider_calendars(pool: &Pool<Sqlite>, provider: &Provider, provider_impl: Arc<dyn ProviderTrait>, auth: &ProviderAuth) -> Result<usize, String> {
     let remote_calendars = provider_impl.get_calendars(auth).await?;
     if remote_calendars.is_empty() {
@@ -211,30 +360,96 @@ pub async fn sync_provider_calendars(pool: &Pool<Sqlite>, provider: &Provider, p
     }
     let from = Utc::now() - chrono::Duration::days(SYNC_DAYS_BACK);
     let to = Utc::now() + chrono::Duration::days(SYNC_DAYS_AHEAD);
-    let mut seen = 0;
-    for remote in &remote_calendars {
-        let calendar = ProviderCalendar::put_remote(pool, &provider.profile_id, &provider.id, remote).await?;
+    let mut calendars = Vec::new();
+    {
+        let mut conn = pool.acquire().await.map_err(|e| format!("Failed to open the database: {}", e))?;
+        for remote in &remote_calendars {
+            calendars.push(ProviderCalendar::put_remote(&mut conn, &provider.profile_id, &provider.id, remote).await?);
+        }
+    }
+    let cursors = provider.cursors();
+    let mut batches = Vec::new();
+    let mut windows: HashMap<String, String> = HashMap::new();
+    for (calendar, remote) in calendars.iter().zip(&remote_calendars) {
         if !calendar.enabled {
             continue;
         }
-        let events = match provider_impl.get_calendar_events(auth, &remote.external_id, from, to).await {
-            Ok(events) => events,
+        let known = window_of(&cursors, &remote.external_id);
+        let mut fetched = None;
+        if let Some(window) = known.as_ref().filter(|w| w.cursor.is_some()) {
+            match provider_impl.get_calendar_events(auth, &remote.external_id, from, to, window.cursor.as_deref()).await {
+                Ok((events, next)) => fetched = Some((events, SyncWindow { cursor: next.or_else(|| window.cursor.clone()), from: window.from.clone(), to: window.to.clone() }, None)),
+                Err(e) => log::warn!("Calendar {} on {} did not sync incrementally, fetching it whole: {}", calendar.name, provider.name, e),
+            }
+        }
+        if fetched.is_none() {
+            match provider_impl.get_calendar_events(auth, &remote.external_id, from, to, None).await {
+                Ok((events, next)) => fetched = Some((events, SyncWindow { cursor: next, from: from.to_rfc3339(), to: to.to_rfc3339() }, Some((from.to_rfc3339(), to.to_rfc3339())))),
+                Err(e) => {
+                    log::warn!("Calendar {} on {} did not sync: {}", calendar.name, provider.name, e);
+                    continue;
+                }
+            }
+        }
+        let Some((events, window, prune)) = fetched else { continue };
+        windows.insert(window_key(&remote.external_id), serde_json::to_string(&window).map_err(|e| e.to_string())?);
+        batches.push((calendar.clone(), events, prune));
+    }
+    let keep: Vec<String> = remote_calendars.iter().map(|c| c.external_id.clone()).collect();
+    let changed = write_events(pool, provider, &batches, Some(&keep)).await?;
+    if !windows.is_empty() {
+        provider.clone().put_cursors(pool, &windows).await?;
+    }
+    Ok(changed)
+}
+
+pub async fn sync_beyond_window(pool: &Pool<Sqlite>, profile_id: &str, start: &str, end: &str) -> Result<usize, String> {
+    let (Ok(start), Ok(end)) = (DateTime::parse_from_rfc3339(start), DateTime::parse_from_rfc3339(end)) else { return Ok(0) };
+    let (start, end) = (start.with_timezone(&Utc), end.with_timezone(&Utc));
+    let calendars = ProviderCalendar::for_profile(pool, profile_id).await?;
+    let mut by_provider: HashMap<String, Vec<ProviderCalendar>> = HashMap::new();
+    for calendar in calendars.into_iter().filter(|c| c.enabled) {
+        by_provider.entry(calendar.provider_id.clone()).or_default().push(calendar);
+    }
+    let cap = chrono::Duration::days(ON_DEMAND_DAYS_MAX);
+    let mut changed = 0;
+    for (provider_id, list) in by_provider {
+        let mut wanted: Vec<(ProviderCalendar, DateTime<Utc>, DateTime<Utc>)> = Vec::new();
+        let Ok(provider) = Provider::load_from_db(pool, &provider_id).await else { continue };
+        let cursors = provider.cursors();
+        for calendar in list {
+            let Some(window) = window_of(&cursors, &calendar.external_id) else { continue };
+            let (Ok(from), Ok(to)) = (DateTime::parse_from_rfc3339(&window.from), DateTime::parse_from_rfc3339(&window.to)) else { continue };
+            let (from, to) = (from.with_timezone(&Utc), to.with_timezone(&Utc));
+            if start < from {
+                let before_end = end.min(from);
+                wanted.push((calendar.clone(), start.max(before_end - cap), before_end));
+            }
+            if end > to {
+                let after_start = start.max(to);
+                wanted.push((calendar, after_start, end.min(after_start + cap)));
+            }
+        }
+        if wanted.is_empty() {
+            continue;
+        }
+        let (provider, provider_impl, auth) = match crate::services::connection_service::connected(pool, &provider_id).await {
+            Ok(connection) => connection,
             Err(e) => {
-                eprintln!("Calendar {} on {} did not sync: {}", calendar.name, provider.name, e);
+                log::warn!("Calendars of {} are not reachable right now: {}", provider.name, e);
                 continue;
             }
         };
-        let mut keep = Vec::new();
-        for event in &events {
-            if Event::put_remote(pool, &provider.profile_id, &provider.id, &calendar.id, event).await?.is_some() {
-                keep.push(event.external_id.clone());
+        let mut batches = Vec::new();
+        for (calendar, from, to) in wanted {
+            match provider_impl.get_calendar_events(&auth, &calendar.external_id, from, to, None).await {
+                Ok((events, _)) => batches.push((calendar, events, None)),
+                Err(e) => log::warn!("Calendar {} on {} did not fetch {} to {}: {}", calendar.name, provider.name, from.to_rfc3339(), to.to_rfc3339(), e),
             }
         }
-        Event::prune_remote(pool, &calendar.id, &from.to_rfc3339(), &to.to_rfc3339(), &keep).await?;
-        seen += keep.len();
+        changed += write_events(pool, &provider, &batches, None).await?;
     }
-    ProviderCalendar::prune(pool, &provider.id, &remote_calendars.iter().map(|c| c.external_id.clone()).collect::<Vec<_>>()).await?;
-    Ok(seen)
+    Ok(changed)
 }
 
 pub fn new_remote_event(draft: &EventDraft, online_meeting: bool) -> Result<NewRemoteEvent, String> {
@@ -251,6 +466,8 @@ pub fn new_remote_event(draft: &EventDraft, online_meeting: bool) -> Result<NewR
         all_day: draft.all_day,
         attendees: draft.attendees.iter().map(|a| a.trim().to_lowercase()).filter(|a| !a.is_empty()).collect(),
         online_meeting,
+        recurrence: draft.recurrence.clone().filter(|r| !r.trim().is_empty()),
+        colour: draft.colour.clone().filter(|c| !c.trim().is_empty()),
     })
 }
 
@@ -260,6 +477,7 @@ pub async fn post_to_targets(
     draft: &EventDraft,
     targets: &[String],
     online_meeting: bool,
+    conversation_id: Option<&str>,
     connect: impl Fn(String) -> futures::future::BoxFuture<'static, Result<(Provider, Arc<dyn ProviderTrait>, ProviderAuth), String>>,
 ) -> Result<(Vec<Event>, Vec<String>), String> {
     let wanted: Vec<String> = if targets.is_empty() { vec![LOCAL_TARGET.to_string()] } else { targets.to_vec() };
@@ -268,7 +486,7 @@ pub async fn post_to_targets(
     let mut failures = Vec::new();
     for target in &wanted {
         if target == LOCAL_TARGET {
-            created_ids.push(Event::post(pool, profile_id, draft, ORIGIN_MANUAL, STATUS_CONFIRMED, 1.0, None, None).await?.id);
+            created_ids.push(Event::post(pool, profile_id, draft, ORIGIN_MANUAL, STATUS_CONFIRMED, 1.0, None, conversation_id).await?.id);
             continue;
         }
         let calendar = ProviderCalendar::get(pool, target).await?;
@@ -282,11 +500,17 @@ pub async fn post_to_targets(
         let attempt = async {
             let (provider, provider_impl, auth) = connect(calendar.provider_id.clone()).await?;
             let made = provider_impl.post_calendar_event(&auth, &calendar.external_id, &remote).await?;
-            Event::put_remote(pool, profile_id, &provider.id, &calendar.id, &made).await
+            let mut conn = pool.acquire().await.map_err(|e| format!("Failed to open the database: {}", e))?;
+            Event::put_remote(&mut conn, profile_id, &provider.id, &calendar.id, &made).await
         };
         match attempt.await {
-            Ok(Some(id)) => created_ids.push(id),
-            Ok(None) => {}
+            Ok(Some((id, _))) if !id.is_empty() => {
+                if conversation_id.is_some() {
+                    Event::put_conversation(pool, &id, conversation_id).await?;
+                }
+                created_ids.push(id);
+            }
+            Ok(_) => {}
             Err(e) => failures.push(format!("{}: {}", calendar.name, e)),
         }
     }
@@ -303,16 +527,116 @@ pub async fn post_to_targets(
     Ok((created, failures))
 }
 
-pub async fn put_response(pool: &Pool<Sqlite>, event_id: &str, response: &str) -> Result<Event, String> {
+fn synced_parts(event: &Event) -> Option<(String, String, String)> {
+    match (event.calendar_id.clone(), event.external_id.clone(), event.provider_id.clone()) {
+        (Some(calendar_id), Some(external_id), Some(provider_id)) => Some((calendar_id, external_id, provider_id)),
+        _ => None,
+    }
+}
+
+pub async fn put_draft(pool: &Pool<Sqlite>, event_id: &str, draft: &EventDraft, scope: &str) -> Result<Event, String> {
     let event = Event::get(pool, event_id).await?;
-    let (Some(calendar_id), Some(external_id), Some(provider_id)) = (event.calendar_id.clone(), event.external_id.clone(), event.provider_id.clone()) else {
+    let Some((calendar_id, external_id, provider_id)) = synced_parts(&event) else {
+        return Event::put(pool, event_id, Some(draft), None).await;
+    };
+    let calendar = ProviderCalendar::get(pool, &calendar_id).await?;
+    if !calendar.can_write {
+        return Err(format!("{} is read only; the event cannot be changed from here", calendar.name));
+    }
+    let remote = new_remote_event(draft, false)?;
+    let (provider, provider_impl, auth) = crate::services::connection_service::connected(pool, &provider_id).await?;
+    let changed = provider_impl.put_calendar_event(&auth, &calendar.external_id, &external_id, &remote, scope).await?;
+    {
+        let mut conn = pool.acquire().await.map_err(|e| format!("Failed to open the database: {}", e))?;
+        Event::put_remote(&mut conn, &event.profile_id, &provider.id, &calendar.id, &changed).await?;
+    }
+    if scope != SCOPE_THIS {
+        if let Err(e) = sync_provider_calendars(pool, &provider, provider_impl, &auth).await {
+            log::warn!("The series of {} was changed but did not resync: {}", event.title, e);
+        }
+    }
+    Event::get(pool, event_id).await
+}
+
+pub async fn delete(pool: &Pool<Sqlite>, event_id: &str, scope: &str) -> Result<(), String> {
+    let event = Event::get(pool, event_id).await?;
+    if let Some((calendar_id, external_id, provider_id)) = synced_parts(&event) {
+        let calendar = ProviderCalendar::get(pool, &calendar_id).await?;
+        if !calendar.can_write {
+            return Err(format!("{} is read only; the event cannot be deleted from here", calendar.name));
+        }
+        let (provider, provider_impl, auth) = crate::services::connection_service::connected(pool, &provider_id).await?;
+        provider_impl.delete_calendar_event(&auth, &calendar.external_id, &external_id, scope).await?;
+        if scope != SCOPE_THIS {
+            if let Some(series) = &event.series_id {
+                sqlx::query("DELETE FROM event WHERE calendar_id = ?1 AND series_id = ?2 AND (?3 = 'all' OR starts_at >= ?4)")
+                    .bind(&calendar.id)
+                    .bind(series)
+                    .bind(scope)
+                    .bind(&event.starts_at)
+                    .execute(pool)
+                    .await
+                    .map_err(|e| format!("Failed to drop the series: {}", e))?;
+            }
+            if let Err(e) = sync_provider_calendars(pool, &provider, provider_impl, &auth).await {
+                log::warn!("The series of {} was removed but did not resync: {}", event.title, e);
+            }
+        }
+    }
+    Event::delete(pool, event_id).await
+}
+
+pub async fn put_response(pool: &Pool<Sqlite>, event_id: &str, response: &str, comment: Option<&str>, proposed: Option<(DateTime<Utc>, DateTime<Utc>)>) -> Result<Event, String> {
+    let event = Event::get(pool, event_id).await?;
+    let Some((calendar_id, external_id, provider_id)) = synced_parts(&event) else {
         return Err(format!("{} lives only in Chatnip; there is no invitation to answer", event.title));
     };
     let calendar = ProviderCalendar::get(pool, &calendar_id).await?;
     let (provider, provider_impl, auth) = crate::services::connection_service::connected(pool, &provider_id).await?;
-    let answered = provider_impl.put_calendar_response(&auth, &calendar.external_id, &external_id, response).await?;
-    Event::put_remote(pool, &event.profile_id, &provider.id, &calendar.id, &answered).await?;
+    let answered = provider_impl.put_calendar_response(&auth, &calendar.external_id, &external_id, response, comment, proposed).await?;
+    let mut conn = pool.acquire().await.map_err(|e| format!("Failed to open the database: {}", e))?;
+    Event::put_remote(&mut conn, &event.profile_id, &provider.id, &calendar.id, &answered).await?;
     Event::get(pool, event_id).await
+}
+
+pub async fn free_busy(pool: &Pool<Sqlite>, profile_id: &str, emails: &[String], start: &str, end: &str) -> Result<Vec<FreeBusy>, String> {
+    let from = DateTime::parse_from_rfc3339(start).map_err(|_| format!("{} is not a valid start time", start))?.with_timezone(&Utc);
+    let to = DateTime::parse_from_rfc3339(end).map_err(|_| format!("{} is not a valid end time", end))?.with_timezone(&Utc);
+    let emails: Vec<String> = emails.iter().map(|e| e.trim().to_lowercase()).filter(|e| !e.is_empty()).collect();
+    let mut spans: HashMap<String, Vec<(DateTime<Utc>, DateTime<Utc>)>> = emails.iter().map(|e| (e.clone(), Vec::new())).collect();
+    if !emails.is_empty() {
+        let provider_ids: Vec<String> = sqlx::query_scalar("SELECT id FROM provider WHERE profile_id = ?1 AND is_enabled = 1")
+            .bind(profile_id)
+            .fetch_all(pool)
+            .await
+            .map_err(|e| format!("Failed to list connections: {}", e))?;
+        for provider_id in provider_ids {
+            let Ok((provider, provider_impl, auth)) = crate::services::connection_service::connected(pool, &provider_id).await else { continue };
+            match provider_impl.get_free_busy(&auth, &emails, from, to).await {
+                Ok(found) => {
+                    for item in found {
+                        spans.entry(item.email.to_lowercase()).or_default().extend(item.busy);
+                    }
+                }
+                Err(e) => log::warn!("{} gave no free busy answer: {}", provider.name, e),
+            }
+        }
+    }
+    Ok(emails
+        .into_iter()
+        .map(|email| {
+            let mut list = spans.remove(&email).unwrap_or_default();
+            list.sort();
+            let mut busy: Vec<(DateTime<Utc>, DateTime<Utc>)> = Vec::new();
+            for (s, e) in list {
+                match busy.last_mut() {
+                    Some(last) if s <= last.1 => last.1 = last.1.max(e),
+                    _ => busy.push((s, e)),
+                }
+            }
+            FreeBusy { email, busy: busy.into_iter().map(|(s, e)| BusySpan { start: s.to_rfc3339(), end: e.to_rfc3339() }).collect() }
+        })
+        .collect())
 }
 
 pub async fn ics(pool: &Pool<Sqlite>, profile_id: &str) -> Result<String, String> {
@@ -328,7 +652,7 @@ pub async fn ics(pool: &Pool<Sqlite>, profile_id: &str) -> Result<String, String
             item.location(&event.location);
         }
         if event.all_day {
-            item.all_day(starts.date_naive());
+            item.all_day(starts.with_timezone(&Local).date_naive());
         } else {
             item.starts(starts).ends(ends);
         }
@@ -368,6 +692,9 @@ mod tests {
             response_status: None,
             link_id: None,
             unmerged: false,
+            recurrence: None,
+            series_id: None,
+            colour: None,
             sources: Vec::new(),
         }
     }
@@ -403,6 +730,19 @@ mod tests {
     }
 
     #[test]
+    fn a_bucket_of_same_titled_events_merges_only_neighbours_in_time() {
+        let mut events: Vec<Event> = (0..200).map(|n| event(&format!("w{}", n), Some("work"), "Standup", &format!("2026-10-{:02}T09:00:00+00:00", 1 + n % 28), &["x@a.no"])).collect();
+        events.extend((0..200).map(|n| event(&format!("c{}", n), Some("client"), "Standup", &format!("2026-10-{:02}T09:00:30+00:00", 1 + n % 28), &["x@a.no"])));
+        events.push(event("far", Some("third"), "Standup", "2026-10-01T09:02:00+00:00", &["x@a.no"]));
+        let groups = merge_groups(&events);
+        let merged: Vec<&Vec<usize>> = groups.iter().filter(|g| g.len() > 1).collect();
+        assert!(!merged.is_empty());
+        assert!(merged.iter().all(|g| g.iter().map(|&i| events[i].calendar_id.clone()).collect::<std::collections::HashSet<_>>().len() == g.len()));
+        let far = events.iter().position(|e| e.id == "far").unwrap();
+        assert!(groups.iter().any(|g| g == &vec![far]));
+    }
+
+    #[test]
     fn links_join_and_unmerged_events_never_rejoin() {
         let mut a = event("a", Some("work"), "Kickoff", "2026-10-16T09:00:00+00:00", &[]);
         let mut b = event("b", None, "Kickoff local", "2026-10-17T09:00:00+00:00", &[]);
@@ -425,8 +765,15 @@ mod tests {
         assert_eq!(merged.len(), 1);
         assert_eq!(merged[0].id, "b");
         assert_eq!(merged[0].sources.iter().map(|s| s.event_id.as_str()).collect::<Vec<_>>(), vec!["a", "b"]);
+        assert!(merged[0].sources.iter().all(|s| s.can_write));
         assert_eq!(merged[0].location, "Rom 4");
         assert_eq!(merged[0].attendees, vec!["anna@client.example", "jonas@client.example"]);
+    }
+
+    #[test]
+    fn a_rule_drops_its_end_and_takes_a_new_until() {
+        assert_eq!(rrule_with_until("FREQ=WEEKLY;BYDAY=MO;COUNT=10", Some("20261231T225959Z")), "FREQ=WEEKLY;BYDAY=MO;UNTIL=20261231T225959Z");
+        assert_eq!(rrule_with_until("FREQ=DAILY;UNTIL=20261001", None), "FREQ=DAILY");
     }
 
     async fn mock_connection(pool: &Pool<Sqlite>, profile: &str, kind: crate::providers::mock::MockKind) -> (Provider, Arc<dyn ProviderTrait>) {
@@ -449,7 +796,10 @@ mod tests {
         let profile = crate::test_helpers::test_profile(&pool).await;
         for kind in [MockKind::Outlook, MockKind::Teams, MockKind::Gmail] {
             let (provider, implementation) = mock_connection(&pool, &profile, kind).await;
-            assert!(sync_provider_calendars(&pool, &provider, implementation, &mock_auth()).await.unwrap() > 0);
+            assert!(sync_provider_calendars(&pool, &provider, implementation.clone(), &mock_auth()).await.unwrap() > 0);
+            let again = Provider::load_from_db(&pool, &provider.id).await.unwrap();
+            assert!(again.cursors().keys().any(|k| k.starts_with("calendar:")));
+            assert_eq!(sync_provider_calendars(&pool, &again, implementation, &mock_auth()).await.unwrap(), 0);
         }
         assert_eq!(ProviderCalendar::for_profile(&pool, &profile).await.unwrap().len(), 4);
         let from = (Utc::now() - chrono::Duration::days(30)).to_rfc3339();
@@ -461,6 +811,9 @@ mod tests {
         let lunch = merged.iter().find(|e| e.title == "Lunsj med Eva").unwrap();
         assert_eq!(lunch.sources.len(), 2);
         assert!(!merged.iter().any(|e| e.title.starts_with("Avlyst")));
+        let standup = merged.iter().find(|e| e.title == "Standup Kunde AS").unwrap();
+        assert_eq!(standup.recurrence.as_deref(), Some("FREQ=DAILY;COUNT=5"));
+        assert!(standup.series_id.is_some());
         unmerge(&pool, &lunch.sources.iter().map(|s| s.event_id.clone()).collect::<Vec<_>>()).await.unwrap();
         let split = merged_between(&pool, &profile, &from, &to, false).await.unwrap();
         assert_eq!(split.iter().filter(|e| e.title == "Lunsj med Eva").count(), 2);
@@ -492,9 +845,10 @@ mod tests {
             let found = connections.get(&id).cloned();
             Box::pin(async move { found.map(|(p, i)| (p, i, mock_auth())).ok_or_else(|| "unknown".to_string()) })
         };
-        let (created, failures) = post_to_targets(&pool, &profile, &draft, &targets, true, connect).await.unwrap();
+        let (created, failures) = post_to_targets(&pool, &profile, &draft, &targets, true, Some("conv-1"), connect).await.unwrap();
         assert_eq!(created.len(), 3);
         assert_eq!(failures.len(), 1);
+        assert!(created.iter().all(|e| e.conversation_id.as_deref() == Some("conv-1")));
         assert!(created.iter().filter(|e| e.calendar_id.is_some()).all(|e| e.online_meeting_url.is_some() && e.attendees == vec!["anna.berg@client.example"]));
         let link = created[0].link_id.clone().unwrap();
         assert!(created.iter().all(|e| e.link_id.as_deref() == Some(link.as_str())));
@@ -508,11 +862,12 @@ mod tests {
     #[test]
     fn a_new_remote_event_needs_a_title_and_cleans_attendees() {
         assert!(new_remote_event(&EventDraft { title: " ".into(), starts_at: "2026-10-16T09:00:00Z".into(), ..Default::default() }, false).is_err());
-        let made = new_remote_event(&EventDraft { title: " Plan ".into(), starts_at: "2026-10-16T09:00:00Z".into(), attendees: vec!["".into(), " A@B.no".into()], ..Default::default() }, true).unwrap();
+        let made = new_remote_event(&EventDraft { title: " Plan ".into(), starts_at: "2026-10-16T09:00:00Z".into(), attendees: vec!["".into(), " A@B.no".into()], recurrence: Some(" ".into()), ..Default::default() }, true).unwrap();
         assert_eq!(made.title, "Plan");
         assert_eq!(made.attendees, vec!["a@b.no"]);
         assert_eq!(made.ends_at.to_rfc3339(), "2026-10-16T10:00:00+00:00");
         assert!(made.online_meeting);
+        assert!(made.recurrence.is_none());
     }
 
     #[test]

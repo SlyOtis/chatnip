@@ -350,6 +350,12 @@ pub struct RemoteEvent {
     pub online_meeting_url: Option<String>,
     pub cancelled: bool,
     pub updated_at: DateTime<Utc>,
+    #[serde(default)]
+    pub recurrence: Option<String>,
+    #[serde(default)]
+    pub series_external_id: Option<String>,
+    #[serde(default)]
+    pub colour: Option<String>,
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct NewRemoteEvent {
@@ -361,6 +367,15 @@ pub struct NewRemoteEvent {
     pub all_day: bool,
     pub attendees: Vec<String>,
     pub online_meeting: bool,
+    #[serde(default)]
+    pub recurrence: Option<String>,
+    #[serde(default)]
+    pub colour: Option<String>,
+}
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct RemoteFreeBusy {
+    pub email: String,
+    pub busy: Vec<(DateTime<Utc>, DateTime<Utc>)>,
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct RemoteEmoji {
@@ -552,8 +567,9 @@ pub trait ProviderTrait: Send + Sync {
         _calendar_external_id: &str,
         _from: DateTime<Utc>,
         _to: DateTime<Utc>,
-    ) -> Result<Vec<RemoteEvent>, String> {
-        Ok(Vec::new())
+        _cursor: Option<&str>,
+    ) -> Result<(Vec<RemoteEvent>, Option<String>), String> {
+        Ok((Vec::new(), None))
     }
     async fn post_calendar_event(
         &self,
@@ -563,14 +579,44 @@ pub trait ProviderTrait: Send + Sync {
     ) -> Result<RemoteEvent, String> {
         Err("This connection cannot create calendar events".to_string())
     }
+    async fn put_calendar_event(
+        &self,
+        _auth: &ProviderAuth,
+        _calendar_external_id: &str,
+        _event_external_id: &str,
+        _event: &NewRemoteEvent,
+        _scope: &str,
+    ) -> Result<RemoteEvent, String> {
+        Err("This connection cannot change calendar events".to_string())
+    }
+    async fn delete_calendar_event(
+        &self,
+        _auth: &ProviderAuth,
+        _calendar_external_id: &str,
+        _event_external_id: &str,
+        _scope: &str,
+    ) -> Result<(), String> {
+        Err("This connection cannot delete calendar events".to_string())
+    }
     async fn put_calendar_response(
         &self,
         _auth: &ProviderAuth,
         _calendar_external_id: &str,
         _event_external_id: &str,
         _response: &str,
+        _comment: Option<&str>,
+        _proposed: Option<(DateTime<Utc>, DateTime<Utc>)>,
     ) -> Result<RemoteEvent, String> {
         Err("This connection cannot answer invitations".to_string())
+    }
+    async fn get_free_busy(
+        &self,
+        _auth: &ProviderAuth,
+        _emails: &[String],
+        _from: DateTime<Utc>,
+        _to: DateTime<Utc>,
+    ) -> Result<Vec<RemoteFreeBusy>, String> {
+        Ok(Vec::new())
     }
     async fn put_member(
         &self,

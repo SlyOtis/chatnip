@@ -1,9 +1,7 @@
 <script lang="ts">
-  import { conversationHref } from '$lib/tauri/conversations'
-  import {  } from '$lib/tauri/conversations'
-  import { goto } from '$app/navigation'
-  import { api, closeNewChat, loadChats, newChatStore } from '$lib/tauri'
-  import { CHAT_MODES, CHAT_VIEWS, RECEIPTS_KEY } from '$lib/tauri/chats'
+  import { onMount, untrack } from 'svelte'
+  import { api } from '$lib/tauri'
+  import { CHAT_MODES, CHAT_VIEWS, RECEIPTS_KEY, type NewChatTarget } from '$lib/tauri/chats'
   import type { Action, ChatMode, ChatSource, ChatView } from '$lib/tauri/types'
   import { Button, Field, IconPicker, Segmented, Sheet } from '$lib/components/ui'
   import SourcePicker from '$lib/components/conversation/SourcePicker.svelte'
@@ -12,19 +10,25 @@
   import Icon from '@iconify/svelte'
   import { t } from '$lib/i18n.svelte'
 
+  interface Props extends NewChatTarget {
+    onclose: () => void
+    onresult: (result: { conversation_id: string }) => void
+  }
+
+  let { mode: initialMode = 'read', sources: initialSources = [], actionId = null, onclose, onresult }: Props = $props()
+
   let name = $state('')
   let icon = $state<string | null>(null)
   let picking = $state(false)
-  let mode = $state<ChatMode>('read')
+  let mode = $state<ChatMode>(untrack(() => initialMode ?? 'read'))
   let view = $state<ChatView>('chat')
-  let sources = $state<ChatSource[]>([])
-  let chosen = $state<string[]>([])
+  let sources = $state<ChatSource[]>(untrack(() => initialSources ?? []))
+  let chosen = $state<string[]>(untrack(() => (actionId ? [actionId] : [])))
   let copyReceipts = $state(false)
   let actions = $state<Action[]>([])
   let busy = $state(false)
   let failure = $state<string | null>(null)
 
-  const target = $derived($newChatStore)
   const ready = $derived(name.trim().length > 0 && !busy)
   const preview = $derived.by(() => {
     const picked = actions.filter((a) => chosen.includes(a.id))
@@ -32,16 +36,7 @@
     return [...(receipts ? [receipts] : []), ...picked].map((a) => ({ name: a.name, outputs: a.outputs.map((p) => `${p.name}: ${p.type}`).join(', '), lands: defaultRoutes(a.outputs).length > 0 && mode === 'read' }))
   })
 
-  $effect(() => {
-    const opened = target
-    if (!opened) return
-    name = ''
-    mode = opened.mode ?? 'read'
-    view = 'chat'
-    sources = opened.sources ?? []
-    chosen = opened.actionId ? [opened.actionId] : []
-    copyReceipts = false
-    failure = null
+  onMount(() => {
     api.getActions().then((list) => (actions = list)).catch(() => {})
   })
 
@@ -54,10 +49,7 @@
       const receipts = actions.find((a) => a.key === RECEIPTS_KEY)
       if (copyReceipts && receipts) ids.push((await api.postActionCopy(receipts.id, true, t('chats.actions.copyName', { chat: name.trim() }))).id)
       const chat = await api.postChat({ name: name.trim(), icon, mode, view: mode === 'read' ? view : 'chat', sources: mode === 'read' ? sources : sources.filter((s) => s.kind === 'conversation'), action_ids: ids })
-      await loadChats()
-      closeNewChat()
-      await api.putCurrentConversation(chat.conversation_id).catch(() => {})
-      goto(conversationHref(chat.conversation_id))
+      onresult({ conversation_id: chat.conversation_id })
     } catch (error) {
       failure = String(error)
     } finally {
@@ -66,8 +58,7 @@
   }
 </script>
 
-{#if target}
-  <Sheet testid="new-chat" label={t('chats.new.title')} width="36rem" emphasis="strong" onclose={closeNewChat}>
+<Sheet testid="new-chat" label={t('chats.new.title')} width="36rem" emphasis="strong" onclose={onclose}>
     <form class="flex flex-col gap-4 px-5 pb-4 pt-5" onsubmit={(e) => { e.preventDefault(); create() }}>
       <h2 class="text-[16px] font-semibold tracking-tight text-ink">{t('chats.new.title')}</h2>
       <label class="flex flex-col gap-1 text-[12px] text-ink-3">
@@ -117,11 +108,10 @@
     </form>
     {#snippet footer()}
       <span class="flex-1"></span>
-      <Button testid="new-chat-cancel" onclick={closeNewChat}>{t('common.cancel')}</Button>
+      <Button testid="new-chat-cancel" onclick={onclose}>{t('common.cancel')}</Button>
       <Button testid="new-chat-create" variant="primary" icon="lucide:plus" busy={busy} disabled={!ready} onclick={create}>{t('chats.new.create')}</Button>
     {/snippet}
-  </Sheet>
-{/if}
+</Sheet>
 {#if picking}
   <IconPicker value={icon} fallback={mode === 'read' ? 'lucide:book-open' : 'lucide:message-circle'} onpick={(next) => (icon = next)} onclose={() => (picking = false)} />
 {/if}

@@ -4,12 +4,12 @@ use crate::models::case::{
 use crate::models::Message;
 use crate::services::case_service;
 use crate::ChatnipService;
-use tauri::{Emitter, State, Window};
+use tauri::{Emitter, Manager, State, Window};
 
 async fn emit_cases(service: &ChatnipService, window: &Window) -> Result<Vec<CaseFile>, String> {
     let profile = crate::models::Profile::get_active_id(service.db()).await?;
     let cases = CaseFile::all(service.db(), &profile).await?;
-    window.emit("cases-updated", &cases).map_err(|e| format!("Failed to emit cases: {}", e))?;
+    window.app_handle().emit("cases-updated", &cases).map_err(|e| format!("Failed to emit cases: {}", e))?;
     Ok(cases)
 }
 

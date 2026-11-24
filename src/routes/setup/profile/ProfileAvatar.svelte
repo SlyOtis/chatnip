@@ -1,19 +1,13 @@
 <script lang="ts">
   import Icon from '@iconify/svelte'
-  import { modalsShow, modalsStore } from '$lib/modals'
+  import { modalsShow } from '$lib/modals'
   import { t } from '$lib/i18n.svelte'
 
   let { profileImage = $bindable() }: { profileImage: string | null | undefined } = $props()
 
   function openImageUpload() {
-    modalsShow({ currentImage: profileImage })
+    modalsShow({ currentImage: profileImage, onpick: (image) => { if (image) profileImage = image } })
   }
-
-  let _profileImage = $derived($modalsStore?.imageUpload?.newImage)
-
-  $effect(() => {
-    if (_profileImage) profileImage = _profileImage
-  })
 </script>
 
 <div class="flex items-center gap-4">

@@ -75,6 +75,6 @@ describe('TagPicker on any object type', () => {
     await fireEvent.input(screen.getByRole('textbox', { name: t('app.tagPicker.search') }), { target: { value: 'Urgent' } })
     await fireEvent.click(screen.getByRole('button', { name: new RegExp(t('common.create')) }))
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('put_object_tag', { input: { object_type: 'content', object_id: 'gif', tag_id: 'n' } }))
-    expect(invoke).toHaveBeenCalledWith('post_tag', { input: { name: 'Urgent', color: '#1f9d55', kind: 'tag' } })
+    expect(invoke).toHaveBeenCalledWith('post_tag', { input: { name: 'Urgent', color: '#20975b', kind: 'tag' } })
   })
 })

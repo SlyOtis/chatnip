@@ -1,25 +1,33 @@
 use crate::models::object_override::{DeleteObjectOverrideInput, PutObjectOverrideInput};
-use crate::models::{app_setting, AppSetting, FavouriteOrderItem, Message, ObjectOverride, Person, PostIdentityInput, Profile, PutPersonInput};
+use crate::models::{app_setting, AppSetting, FavouriteOrderItem, Message, ObjectOverride, Person, PostIdentityInput, PutPersonInput};
+#[cfg(any(feature = "mock", test))]
+use crate::models::Profile;
+#[cfg(any(feature = "mock", test))]
 use crate::providers::mock::MockKind;
-use crate::providers::models::{Provider, ProviderAuth};
+use crate::providers::models::Provider;
+#[cfg(any(feature = "mock", test))]
+use crate::providers::models::ProviderAuth;
 use crate::services::link_service::{self, SharedLink};
 use crate::services::message_service::{self, GetSharedInput, SharedFile};
-use crate::services::{connection_service, people_service, MessageLoadOptions, MessageService};
+#[cfg(any(feature = "mock", test))]
+use crate::services::connection_service;
+use crate::services::{people_service, MessageLoadOptions, MessageService};
 use crate::ChatnipService;
+#[cfg(any(feature = "mock", test))]
 use chrono::{Duration, Utc};
-use tauri::{AppHandle, Emitter, State, Window};
+use tauri::{AppHandle, Emitter, Manager, State, Window};
 
 async fn emit_people(service: &ChatnipService, window: &Window) -> Result<(), String> {
     let profile = crate::models::Profile::get_active_id(service.db()).await?;
     let people = Person::all(service.db(), &profile).await?;
-    window.emit("people-updated", &people).map_err(|e| format!("Failed to emit people: {}", e))?;
+    window.app_handle().emit("people-updated", &people).map_err(|e| format!("Failed to emit people: {}", e))?;
     Ok(())
 }
 
 async fn emit_conversations(window: &Window) -> Result<(), String> {
     use tauri::Manager;
     let conversations = crate::commands::get_conversations(window.state::<ChatnipService>()).await?;
-    window.emit("conversations-updated", &conversations).map_err(|e| format!("Failed to emit conversations: {}", e))?;
+    window.app_handle().emit("conversations-updated", &conversations).map_err(|e| format!("Failed to emit conversations: {}", e))?;
     Ok(())
 }
 
@@ -130,7 +138,12 @@ pub async fn put_favourites(service: State<'_, ChatnipService>, window: Window, 
     emit_conversations(&window).await
 }
 
+pub const NO_TEST_CLIENTS: &str = "Test clients are not part of this build";
+
 pub fn mock_forced() -> Option<bool> {
+    if !cfg!(any(feature = "mock", test)) {
+        return None;
+    }
     match std::env::var("CHATNIP_USE_DEBUG").map(|v| v.trim().to_ascii_lowercase()).as_deref() {
         Ok("1" | "true") => Some(true),
         Ok("0" | "false") => Some(false),
@@ -139,6 +152,9 @@ pub fn mock_forced() -> Option<bool> {
 }
 
 pub async fn mock_enabled(pool: &sqlx::Pool<sqlx::Sqlite>) -> bool {
+    if !cfg!(any(feature = "mock", test)) {
+        return false;
+    }
     if let Some(forced) = mock_forced() {
         return forced;
     }
@@ -147,34 +163,50 @@ pub async fn mock_enabled(pool: &sqlx::Pool<sqlx::Sqlite>) -> bool {
 
 #[tauri::command]
 pub async fn post_mock_connection(app: AppHandle, service: State<'_, ChatnipService>, kind: String) -> Result<Provider, String> {
-    if !mock_enabled(service.db()).await {
-        return Err("Mock clients are switched off. Enable them under Settings before connecting.".to_string());
+    #[cfg(not(any(feature = "mock", test)))]
+    {
+        let _ = (app, service, kind);
+        Err(NO_TEST_CLIENTS.to_string())
     }
-    let kind = MockKind::parse(&kind)?;
-    let auth = ProviderAuth {
-        access_token: "mock".to_string(),
-        refresh_token: None,
-        expires_at: Utc::now() + Duration::days(36500),
-        token_type: "Mock".to_string(),
-        scope: None,
-    };
-    let provider = connection_service::complete_auth(&app, service.db(), "mock", auth, Some(kind.key().to_string())).await?;
-    let account = crate::providers::mock::server::account(kind, &ProviderAuth::mock(&provider.id));
-    crate::providers::mock::server::put_state(service.db(), &account, kind, crate::providers::mock::server::STATE_OK).await?;
-    Ok(provider)
+    #[cfg(any(feature = "mock", test))]
+    {
+        if !mock_enabled(service.db()).await {
+            return Err("Mock clients are switched off. Enable them under Settings before connecting.".to_string());
+        }
+        let kind = MockKind::parse(&kind)?;
+        let auth = ProviderAuth {
+            access_token: "mock".to_string(),
+            refresh_token: None,
+            expires_at: Utc::now() + Duration::days(36500),
+            token_type: "Mock".to_string(),
+            scope: None,
+        };
+        let provider = connection_service::complete_auth(&app, service.db(), "mock", auth, Some(kind.key().to_string())).await?;
+        let account = crate::providers::mock::server::account(kind, &ProviderAuth::mock(&provider.id));
+        crate::providers::mock::server::put_state(service.db(), &account, kind, crate::providers::mock::server::STATE_OK).await?;
+        Ok(provider)
+    }
 }
 
 #[tauri::command]
 pub async fn put_mock_state(app: AppHandle, service: State<'_, ChatnipService>, provider_id: String, state: String) -> Result<MockMode, String> {
-    if !mock_enabled(service.db()).await {
-        return Err("Mock clients are switched off. Enable them under Settings first.".to_string());
+    #[cfg(not(any(feature = "mock", test)))]
+    {
+        let _ = (app, service, provider_id, state);
+        Err(NO_TEST_CLIENTS.to_string())
     }
-    let provider = Provider::load_from_db(service.db(), &provider_id).await?;
-    let kind = MockKind::parse(provider.config.as_deref().unwrap_or_default())?;
-    let auth = provider.auth.as_ref().ok_or_else(|| format!("{} has no mock token", provider.name))?;
-    crate::providers::mock::server::put_state(service.db(), &crate::providers::mock::server::account(kind, auth), kind, &state).await?;
-    connection_service::emit_providers(&app, service.db()).await?;
-    get_mock_mode(service).await
+    #[cfg(any(feature = "mock", test))]
+    {
+        if !mock_enabled(service.db()).await {
+            return Err("Mock clients are switched off. Enable them under Settings first.".to_string());
+        }
+        let provider = Provider::load_from_db(service.db(), &provider_id).await?;
+        let kind = MockKind::parse(provider.config.as_deref().unwrap_or_default())?;
+        let auth = provider.auth.as_ref().ok_or_else(|| format!("{} has no mock token", provider.name))?;
+        crate::providers::mock::server::put_state(service.db(), &crate::providers::mock::server::account(kind, auth), kind, &state).await?;
+        connection_service::emit_providers(&app, service.db()).await?;
+        get_mock_mode(service).await
+    }
 }
 
 #[tauri::command]
@@ -191,23 +223,40 @@ pub struct MockMode {
 
 #[tauri::command]
 pub async fn get_mock_mode(service: State<'_, ChatnipService>) -> Result<MockMode, String> {
-    let mut states = std::collections::HashMap::new();
-    if let Some(profile) = Profile::get_active(service.db()).await? {
-        for (provider_id, account) in crate::providers::mock::server::accounts(service.db(), &profile.id).await? {
-            states.insert(provider_id, crate::providers::mock::server::get_state(service.db(), &account).await?);
-        }
+    #[cfg(not(any(feature = "mock", test)))]
+    {
+        let _ = service;
+        Err(NO_TEST_CLIENTS.to_string())
     }
-    Ok(MockMode { enabled: mock_enabled(service.db()).await, forced: mock_forced(), states })
+    #[cfg(any(feature = "mock", test))]
+    {
+        let mut states = std::collections::HashMap::new();
+        if let Some(profile) = Profile::get_active(service.db()).await? {
+            for (provider_id, account) in crate::providers::mock::server::accounts(service.db(), &profile.id).await? {
+                states.insert(provider_id, crate::providers::mock::server::get_state(service.db(), &account).await?);
+            }
+        }
+        Ok(MockMode { enabled: mock_enabled(service.db()).await, forced: mock_forced(), states })
+    }
 }
 
 #[tauri::command]
-pub async fn post_mock_seed(app: AppHandle, service: State<'_, ChatnipService>) -> Result<crate::providers::mock::seed::SeedReport, String> {
-    if !mock_enabled(service.db()).await {
-        return Err("Mock clients are switched off. Set CHATNIP_USE_DEBUG=true or enable them under Settings.".to_string());
+pub async fn post_mock_seed(app: AppHandle, service: State<'_, ChatnipService>) -> Result<serde_json::Value, String> {
+    #[cfg(not(any(feature = "mock", test)))]
+    {
+        let _ = (app, service);
+        Err(NO_TEST_CLIENTS.to_string())
     }
-    let profile = Profile::get_active(service.db()).await?.ok_or_else(|| "No active profile".to_string())?;
-    let app_data = tauri::Manager::path(&app).app_data_dir().ok();
-    crate::providers::mock::seed::seed(service.db(), &profile.id, app_data.as_deref()).await
+    #[cfg(any(feature = "mock", test))]
+    {
+        if !mock_enabled(service.db()).await {
+            return Err("Mock clients are switched off. Set CHATNIP_USE_DEBUG=true or enable them under Settings.".to_string());
+        }
+        let profile = Profile::get_active(service.db()).await?.ok_or_else(|| "No active profile".to_string())?;
+        let app_data = tauri::Manager::path(&app).app_data_dir().ok();
+        let report = crate::providers::mock::seed::seed(service.db(), &profile.id, app_data.as_deref()).await?;
+        serde_json::to_value(report).map_err(|e| format!("The seed report could not be serialised: {}", e))
+    }
 }
 
 #[tauri::command]

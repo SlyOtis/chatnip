@@ -183,11 +183,11 @@ impl Profile {
     }
     pub async fn validate_providers(&self, pool: &Pool<Sqlite>) -> Result<(), String> {
         let mut providers = self.load_providers(pool).await?;
-        println!("🔍 Validating {} providers for profile {}", providers.len(), self.name);
+        log::info!("Validating {} providers for profile {}", providers.len(), self.name);
         for provider in providers.iter_mut() {
-            println!("🔐 Validating provider {} ({})", provider.id, provider.provider_type);
+            log::info!("Validating provider {} ({})", provider.id, provider.provider_type);
             if let Err(e) = provider.validate(pool).await {
-                eprintln!("⚠️ Failed to validate provider {}: {}", provider.id, e);
+                log::error!("Failed to validate provider {}: {}", provider.id, e);
             }
         }
         Ok(())
@@ -2643,6 +2643,8 @@ pub struct PostEventInput {
     pub targets: Vec<String>,
     #[serde(default)]
     pub online_meeting: bool,
+    #[serde(default)]
+    pub conversation_id: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -2657,4 +2659,25 @@ pub struct PutEventInput {
     pub event_id: String,
     pub draft: Option<event::EventDraft>,
     pub status: Option<String>,
+    #[serde(default)]
+    pub scope: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FreeBusyInput {
+    pub emails: Vec<String>,
+    pub start: String,
+    pub end: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BusySpan {
+    pub start: String,
+    pub end: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct FreeBusy {
+    pub email: String,
+    pub busy: Vec<BusySpan>,
 }

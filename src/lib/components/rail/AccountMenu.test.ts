@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte'
-import { get } from 'svelte/store'
 import { invoke } from '@tauri-apps/api/core'
 import { goto } from '$app/navigation'
 import AccountMenu from './AccountMenu.svelte'
 import { providersStore, putAccountUsed } from '$lib/tauri/providers'
-import { modalsClose, modalsStore } from '$lib/modals'
+import { openDialog } from '$lib/dialog'
 import type { Provider } from '$lib/tauri/types'
 import { t } from '$lib/i18n.svelte'
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }))
+vi.mock('$lib/dialog', async (original) => ({ ...(await original<typeof import('$lib/dialog')>()), openDialog: vi.fn(async () => null) }))
 
 function provider(id: string, name: string, display: string, extra: Partial<Provider> = {}): Provider {
   return {
@@ -43,7 +43,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
-  modalsClose()
+  vi.mocked(openDialog).mockClear()
   vi.mocked(invoke).mockReset()
   vi.mocked(goto).mockReset()
 })
@@ -78,6 +78,6 @@ describe('the sidebar account', () => {
     await fireEvent.click(screen.getByTestId('rail-account'))
     const items = within(screen.getByTestId('rail-account-menu')).getAllByTestId('rail-account-item')
     await fireEvent.click(within(items[1]).getByTestId('rail-account-status'))
-    expect(get(modalsStore).setStatus?.provider_id).toBe('work')
+    expect(vi.mocked(openDialog)).toHaveBeenCalledWith('set-status', expect.objectContaining({ provider_id: 'work' }), expect.anything())
   })
 })

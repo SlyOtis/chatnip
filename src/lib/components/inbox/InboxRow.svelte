@@ -70,6 +70,8 @@
   data-focused={focused}
   aria-selected={active}
   tabindex="-1"
+  draggable="true"
+  ondragstart={(e) => { e.dataTransfer?.setData('application/x-chatnip-conversation', JSON.stringify({ id: latest.id, name: latest.name })); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy' }}
   onclick={(e) => (e.metaKey || e.shiftKey ? onpick() : onopen())}
   onmouseenter={onfocus}
   onkeydown={(e) => e.key === 'Enter' && onopen()}

@@ -14,7 +14,7 @@ export const tagsStore = derived(tagRecordsStore, ($labels) =>
   $labels.filter((label) => label.kind === 'tag').sort((a, b) => a.position - b.position)
 )
 
-export const TAG_COLOURS = ['#1f9d55', '#4f9e8f', '#7a8f3a', '#d9a400', '#e8743b', '#c4553f', '#d0587e', '#a0703c', '#5a8fb8', '#8c93a3']
+export const TAG_COLOURS = ['#20975b', '#4f9e8f', '#7a8f3a', '#d9a400', '#e8743b', '#c4553f', '#d0587e', '#a0703c', '#5a8fb8', '#8c93a3']
 
 const RECENT_COLOURS_KEY = 'chatnip.recent-colours'
 const RECENT_COLOURS_LIMIT = 8

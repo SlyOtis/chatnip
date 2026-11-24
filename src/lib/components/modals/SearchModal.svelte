@@ -4,7 +4,8 @@
   import Icon from '@iconify/svelte'
   import { goto } from '$app/navigation'
   import { onMount, untrack } from 'svelte'
-  import { modalsStore, modalsClose, modalsShow } from '$lib/modals'
+  import { modalsShow } from '$lib/modals'
+  import { navigateMain } from '$lib/dialog'
   import { api, conversationsById, conversationsStore, conversationStore, peopleStore, groupsStore, splitsStore, tagsStore, casesStore, openCasePicker, openNewChat, loadGroups, loadTags } from '$lib/tauri'
   import type { Action, CalendarEvent, CaseFile, ContentItem, Conversation, Group, Inbox, Message, Person, Tag } from '$lib/tauri/types'
   import { buildTree, flattenTree } from '$lib/tauri/groups'
@@ -61,6 +62,14 @@
     hidden: number
   }
 
+  interface Props {
+    query?: string
+    conversation_id?: string | null
+    onclose: () => void
+  }
+
+  let { query = '', conversation_id = null, onclose }: Props = $props()
+
   let searchQuery = $state('')
   let tokens = $state<Token[]>([])
   let scope = $state<Scope>('all')
@@ -112,19 +121,21 @@
   const splitName = $derived($splitsStore.find((split) => split.id === $activeSplit)?.name ?? null)
 
   onMount(() => {
-    const within = $modalsStore.search?.conversation_id
-    const scoped = within ? $conversationsById.get(within) : undefined
+    const scoped = conversation_id ? $conversationsById.get(conversation_id) : undefined
     if (scoped) tokens = [chatToken(scoped)]
-    if ($modalsStore.search?.query) searchQuery = $modalsStore.search.query
+    if (query) searchQuery = query
     api.getActions().then((list) => (actionList = list)).catch(() => {})
     const now = Date.now()
     api.getEvents({ start: new Date(now - 90 * 86400000).toISOString(), end: new Date(now + 180 * 86400000).toISOString() }).then((list) => (events = list)).catch(() => {})
   })
 
+  function modalsClose() {
+    onclose()
+  }
+
   function view(key: InboxView) {
     modalsClose()
-    inboxView.set(key)
-    goto('/main/conversation')
+    navigateMain({ kind: 'view', view: key })
   }
 
   function go(path: string) {
@@ -406,7 +417,7 @@
   const scopeOptions = $derived(SCOPES.map((entry) => ({ value: entry.value, label: t(entry.label) })))
 
   $effect(() => {
-    if ($modalsStore.search && $modalsStore.isOpen && searchInput && !drafting) searchInput.focus()
+    if (searchInput && !drafting) searchInput.focus()
   })
 
   $effect(() => {

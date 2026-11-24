@@ -37,11 +37,11 @@ pub async fn put_draft(app: AppHandle, service: State<'_, ChatnipService>, input
         match outbound_service::put_remote_draft(&pool, &mirrored).await {
             Ok(remote) if remote != mirrored.remote_id => {
                 if let Err(e) = Draft::put_remote_id(&pool, &mirrored.id, remote.as_deref()).await {
-                    eprintln!("The draft was not linked to the provider: {}", e);
+                    log::warn!("The draft was not linked to the provider: {}", e);
                 }
             }
             Ok(_) => {}
-            Err(e) => eprintln!("The draft was not mirrored to the provider: {}", e),
+            Err(e) => log::warn!("The draft was not mirrored to the provider: {}", e),
         }
     });
     app.emit("drafts-updated", &draft.conversation_id).ok();
@@ -56,7 +56,7 @@ pub async fn delete_draft(app: AppHandle, service: State<'_, ChatnipService>, co
     let removed = service.with_write_lock(move |pool| async move { Draft::delete(&pool, &profile_id, &target, &thread).await }).await?;
     if let Some(removed) = removed {
         if let Err(e) = outbound_service::delete_remote_draft(service.db(), &removed).await {
-            eprintln!("The provider draft was not removed: {}", e);
+            log::warn!("The provider draft was not removed: {}", e);
         }
     }
     app.emit("drafts-updated", &conversation_id).ok();
@@ -112,7 +112,7 @@ pub async fn put_signature(app: AppHandle, service: State<'_, ChatnipService>, i
     let binding = input.clone();
     service.with_write_lock(move |pool| async move { ContentSignature::put(&pool, &binding).await }).await?;
     if let Err(e) = content_service::put_signature_sync(pool, &profile_id, &input.content_id).await {
-        eprintln!("The signature was not written to the provider: {}", e);
+        log::warn!("The signature was not written to the provider: {}", e);
     }
     app.emit("signatures-updated", &input.content_id).ok();
     ContentSignature::get_all(pool, &profile_id, None).await

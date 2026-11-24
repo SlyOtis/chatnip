@@ -12,6 +12,7 @@ export interface Shortcut {
   category: MessageKey
   fields?: boolean
   after?: string
+  route?: string
 }
 
 const shortcuts: Shortcut[] = []
@@ -25,6 +26,7 @@ export function registerShortcut(shortcut: Shortcut) {
       && s.shift === shortcut.shift
       && s.alt === shortcut.alt
       && s.after === shortcut.after
+      && s.route === shortcut.route
   )
   if (existing >= 0) {
     shortcuts[existing] = shortcut
@@ -105,7 +107,10 @@ export function handleKeydown(e: KeyboardEvent) {
   const prefix = armed
   armed = null
   const wanted = prefix ? `${prefix} ${pressed}` : pressed
-  const candidates = prefix ? [...shortcuts.filter((s) => boundCombo(s).includes(' ')), ...shortcuts.filter((s) => !boundCombo(s).includes(' '))] : shortcuts.filter((s) => !boundCombo(s).includes(' '))
+  const path = typeof location === 'undefined' ? '' : location.pathname
+  const here = shortcuts.filter((s) => !s.route || path.startsWith(s.route))
+  const scoped = [...here.filter((s) => s.route), ...here.filter((s) => !s.route)]
+  const candidates = prefix ? [...scoped.filter((s) => boundCombo(s).includes(' ')), ...scoped.filter((s) => !boundCombo(s).includes(' '))] : scoped.filter((s) => !boundCombo(s).includes(' '))
   for (const s of candidates) {
     const bound = boundCombo(s)
     if (bound === wanted || (prefix && bound === pressed)) {
@@ -156,10 +161,12 @@ export function composerKeys(sendWith: string): ComposerKey[] {
   ]
 }
 
+const KEY_GLYPHS: Record<string, string> = { ArrowDown: '↓', ArrowUp: '↑', ArrowLeft: '←', ArrowRight: '→', Enter: '↵', Escape: 'esc', Backspace: '⌫', Tab: '⇥' }
+
 export function comboKeys(combo: string): string[] {
   return combo.split(' ').filter(Boolean).flatMap((part) => {
     const binding = parseCombo(part)
-    return [binding.mod ? '⌘' : '', binding.shift ? '⇧' : '', binding.alt ? '⌥' : '', binding.key.length === 1 ? binding.key.toUpperCase() : binding.key].filter(Boolean)
+    return [binding.mod ? '⌘' : '', binding.shift ? '⇧' : '', binding.alt ? '⌥' : '', binding.key.length === 1 ? binding.key.toUpperCase() : (KEY_GLYPHS[binding.key] ?? binding.key)].filter(Boolean)
   })
 }
 

@@ -660,7 +660,7 @@ fn capture(raw: Arc<Mutex<Vec<f32>>>, stop: Arc<AtomicBool>, ready: Sender<Resul
             held.extend(data.chunks(channels).map(|frame| frame.iter().sum::<f32>() / channels as f32));
         }
     };
-    let fail = |e: cpal::Error| eprintln!("voice: {}", e);
+    let fail = |e: cpal::Error| log::warn!("voice: {}", e);
     let stream = match config.sample_format() {
         cpal::SampleFormat::F32 => device.build_input_stream(config.into(), move |data: &[f32], _: &_| push(data), fail, None),
         cpal::SampleFormat::I16 => device.build_input_stream(config.into(), move |data: &[i16], _: &_| push(&data.iter().map(|s| *s as f32 / 32768.0).collect::<Vec<f32>>()), fail, None),

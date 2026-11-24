@@ -2,33 +2,33 @@ use tauri::{AppHandle, Manager};
 use sqlx::{Pool, Sqlite};
 pub async fn create_database_pool(app: &AppHandle) -> Result<Pool<Sqlite>, Box<dyn std::error::Error + Send + Sync>> {
     let app_data_dir = app.path().app_data_dir()?;
-    println!("=� App data directory: {:?}", app_data_dir);
+    log::debug!("App data directory: {:?}", app_data_dir);
     std::fs::create_dir_all(&app_data_dir)?;
     let db_path = app_data_dir.join("chatnip.db");
-    println!("=� Database path: {:?}", db_path);
+    log::debug!("Database path: {:?}", db_path);
     if !db_path.exists() {
-        println!("<� Creating new database file...");
+        log::debug!("Creating new database file...");
         std::fs::File::create(&db_path)?;
     } else {
-        println!(" Database file already exists");
+        log::info!("Database file already exists");
         use std::os::unix::fs::MetadataExt;
         if let Ok(metadata) = std::fs::metadata(&db_path) {
             let mode = metadata.mode();
-            println!("= Database file permissions: {:o}", mode & 0o777);
+            log::info!("Database file permissions: {:o}", mode & 0o777);
             if metadata.permissions().readonly() {
-                println!("� WARNING: Database file is readonly!");
+                log::warn!("Database file is readonly!");
                 let mut perms = metadata.permissions();
                 perms.set_readonly(false);
                 if let Err(e) = std::fs::set_permissions(&db_path, perms) {
-                    println!("L Failed to set write permissions: {}", e);
+                    log::error!("Failed to set write permissions: {}", e);
                 } else {
-                    println!(" Successfully set write permissions");
+                    log::info!("Successfully set write permissions");
                 }
             }
         }
     }
     let database_url = format!("sqlite:{}?mode=rwc", db_path.display());
-    println!("= Database URL: {}", database_url);
+    log::info!("Database URL: {}", database_url);
     let pool = sqlx::sqlite::SqlitePoolOptions::new()
         .max_connections(5)
         .min_connections(1)
@@ -36,40 +36,40 @@ pub async fn create_database_pool(app: &AppHandle) -> Result<Pool<Sqlite>, Box<d
         .idle_timeout(std::time::Duration::from_secs(300))
         .max_lifetime(std::time::Duration::from_secs(1800))
         .connect(&database_url).await?;
-    println!(" Successfully connected to database");
+    log::info!("Successfully connected to database");
     sqlx::query("PRAGMA journal_mode = WAL")
         .execute(&pool)
         .await
         .map_err(|e| {
-            eprintln!("L Failed to set journal_mode: {}", e);
+            log::warn!("Failed to set journal_mode: {}", e);
             e
         })?;
     sqlx::query("PRAGMA synchronous = NORMAL")
         .execute(&pool)
         .await
         .map_err(|e| {
-            eprintln!("L Failed to set synchronous: {}", e);
+            log::warn!("Failed to set synchronous: {}", e);
             e
         })?;
     sqlx::query("PRAGMA busy_timeout = 60000")
         .execute(&pool)
         .await
         .map_err(|e| {
-            eprintln!("L Failed to set busy_timeout: {}", e);
+            log::warn!("Failed to set busy_timeout: {}", e);
             e
         })?;
     sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
         .execute(&pool)
         .await
         .map_err(|e| {
-            eprintln!("L Failed to checkpoint WAL: {}", e);
+            log::warn!("Failed to checkpoint WAL: {}", e);
             e
         })?;
     sqlx::query("PRAGMA foreign_keys = ON")
         .execute(&pool)
         .await
         .map_err(|e| {
-            eprintln!("L Failed to enable foreign_keys: {}", e);
+            log::warn!("Failed to enable foreign_keys: {}", e);
             e
         })?;
     init_database(&pool).await?;
@@ -121,7 +121,7 @@ const MESSAGE_COLUMNS: [(&str, &str); 43] = [
     ("origin_resolved", "BOOLEAN NOT NULL DEFAULT 0"),
 ];
 
-const EVENT_COLUMNS: [(&str, &str); 10] = [
+const EVENT_COLUMNS: [(&str, &str); 13] = [
     ("provider_id", "TEXT"),
     ("calendar_id", "TEXT"),
     ("external_id", "TEXT"),
@@ -132,6 +132,9 @@ const EVENT_COLUMNS: [(&str, &str); 10] = [
     ("link_id", "TEXT"),
     ("unmerged", "BOOLEAN NOT NULL DEFAULT 0"),
     ("remote_updated_at", "TEXT"),
+    ("recurrence", "TEXT"),
+    ("series_id", "TEXT"),
+    ("colour", "TEXT"),
 ];
 
 const CONVERSATION_COLUMNS: [(&str, &str); 21] = [
@@ -168,13 +171,13 @@ pub async fn ensure_columns(pool: &Pool<Sqlite>, table: &str, columns: &[(&str, 
             continue;
         }
         if let Err(e) = sqlx::query(&format!("ALTER TABLE {} ADD COLUMN {} {}", table, column, definition)).execute(pool).await {
-            eprintln!("Could not add {}.{}: {}", table, column, e);
+            log::error!("Could not add {}.{}: {}", table, column, e);
         }
     }
 }
 
 pub async fn init_database(pool: &Pool<Sqlite>) -> Result<(), sqlx::Error> {
-    println!("=� Initializing database tables...");
+    log::debug!("Initializing database tables...");
     sqlx::query(
         r#"
         CREATE TABLE IF NOT EXISTS profile (
@@ -976,6 +979,7 @@ pub async fn init_database(pool: &Pool<Sqlite>) -> Result<(), sqlx::Error> {
     .execute(pool)
     .await?;
     sqlx::query("CREATE UNIQUE INDEX IF NOT EXISTS event_remote ON event (calendar_id, external_id) WHERE external_id IS NOT NULL").execute(pool).await?;
+    sqlx::query("CREATE INDEX IF NOT EXISTS event_profile_range ON event (profile_id, starts_at, ends_at)").execute(pool).await?;
     rename_media_tables(pool).await?;
     crate::models::content::schema(pool).await?;
     crate::models::action::schema(pool).await?;
@@ -995,14 +999,15 @@ pub async fn init_database(pool: &Pool<Sqlite>) -> Result<(), sqlx::Error> {
     crate::models::draft::schema(pool).await?;
     crate::models::reminder::schema(pool).await?;
     crate::models::MergeGroup::schema(pool).await?;
+    #[cfg(any(feature = "mock", test))]
     crate::providers::mock::server::schema(pool).await?;
-    println!(" All database tables created successfully");
+    log::info!("All database tables created successfully");
     let tables: Vec<(String,)> = sqlx::query_as("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
         .fetch_all(pool)
         .await?;
-    println!("=� Database tables:");
+    log::debug!("Database tables:");
     for (table_name,) in &tables {
-        println!("   - {}", table_name);
+        log::info!("- {}", table_name);
     }
     Ok(())
 }

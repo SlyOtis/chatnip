@@ -10,11 +10,11 @@ colors:
   ink-3: "rgb(29 26 23 / 0.5)"
   line: "rgb(29 26 23 / 0.08)"
   line-strong: "rgb(29 26 23 / 0.16)"
-  accent: "#5a57d6"
+  accent: "#20975b"
   accent-ink: "#ffffff"
-  accent-soft: "rgb(90 87 214 / 0.12)"
-  signal: "#d9803b"
-  glass: "rgb(250 248 244 / 0.78)"
+  accent-soft: "rgb(32 151 91 / 0.14)"
+  signal: "#d87d32"
+  glass: "#faf8f4"
   night-paper: "#211e1b"
   night-paper-2: "#2a2623"
   night-paper-3: "#342f2b"
@@ -23,11 +23,11 @@ colors:
   night-ink-3: "rgb(244 241 236 / 0.52)"
   night-line: "rgb(244 241 236 / 0.08)"
   night-line-strong: "rgb(244 241 236 / 0.16)"
-  night-accent: "#8d89f0"
-  night-accent-ink: "#15132e"
-  night-accent-soft: "rgb(141 137 240 / 0.16)"
+  night-accent: "#4cc77e"
+  night-accent-ink: "#072818"
+  night-accent-soft: "rgb(76 199 126 / 0.18)"
   night-signal: "#e9a35f"
-  night-glass: "rgb(33 30 27 / 0.72)"
+  night-glass: "#211e1b"
   error: "#d14a33"
   warn: "#c98a12"
   success: "#378b4f"
@@ -249,17 +249,17 @@ components:
 
 **Creative North Star: "The Warm Desk"**
 
-Chatnip is one inbox for every conversation Milo is part of, and it is built to be read for hours at a desk by day and in a dim room at night. The surface is warm paper, not white, and warm charcoal, not black; everything on it is ink at full or reduced opacity, so the page reads as one material with words laid on it. Nothing is boxed for its own sake. Panes meet at hairlines, rows are flat until the keyboard lands on them, and the only object that floats is a sheet of frosted glass: the command palette, the snooze and label sheets, menus, pickers and drill downs.
+Chatnip is one inbox for every conversation Milo is part of, and it is built to be read for hours at a desk by day and in a dim room at night. The surface is warm paper, not white, and warm charcoal, not black; everything on it is ink at full or reduced opacity, so the page reads as one material with words laid on it. Nothing is boxed for its own sake. Panes meet at hairlines, rows are flat until the keyboard lands on them, and what floats, dialogs, menus, pickers and the media overlay, is opaque: nothing on the window is see through.
 
-One blue violet accent does all the pointing. It marks the open conversation, the active sidebar row, the primary action, links, unread times and counts, and the leader in a ranking. Where a conversation lives is a grey line glyph, never a colour: the provider badge on an avatar and the glyph row after a name are `ink-3` and desaturated. Split and label colours exist only as 8px dots and tinted pills, so the list stays quiet and the sorting stays legible. The statistics surface adds a six step series palette, and it stays there.
+One green accent does all the pointing. It marks the open conversation, the active sidebar row, the primary action, links, unread times and counts, and the leader in a ranking. Where a conversation lives is a grey line glyph, never a colour: the provider badge on an avatar and the glyph row after a name are `ink-3` and desaturated. Split and label colours exist only as 8px dots and tinted pills, so the list stays quiet and the sorting stays legible. The statistics surface adds a six step series palette, and it stays there.
 
 Density is Superhuman's: 56px rows, 32px sidebar rows, 48px bars, 15px body with 17px for the one large line per pane, and Martian Mono for every time, count, address, figure and key. Mail and chat never look the same. A mail message is a paper card with a hairline, a subject and a header; a chat message is a bare run of text with hover actions and no card at all.
 
 **Key Characteristics:**
 - Warm paper by day, warm charcoal by night, chosen by the OS colour scheme
-- One accent, blue violet, for focus, primary action and links; dots for split colours
+- One accent, green, for focus, primary action and links; dots for split colours
 - Provider identity as a grey glyph, never a colour
-- Flat panes at hairlines; depth only by tone, glass only on floating sheets
+- Flat, solid panes at hairlines; depth only by tone; no frosted or see through surface
 - Schibsted Grotesk ranked by weight 400, 500, 600 and by ink opacity; Martian Mono for figures and keys
 - Lucide line icons at 1.5px stroke on a 14 / 16 / 18 / 20 / 22px scale
 - Every action has a key and the key is shown beside it as a kbd
@@ -269,14 +269,14 @@ Density is Superhuman's: 56px rows, 32px sidebar rows, 48px bars, 15px body with
 A two tone paper with three steps of elevation, one ink at three opacities, one accent, one warm signal, and a chart series palette confined to the statistics page.
 
 ### Primary
-- **Blue Violet** (`accent`, day `#5a57d6`, night `#8d89f0`): the open conversation row, the active sidebar row and settings tab, the primary button, links in mail, the underline under the active split tab, unread times and counts, the leader bar in a ranking, the drag handle on hover. Text on it is `accent-ink`.
-- **Blue Violet Wash** (`accent-soft`, 12% day, 16% night): the fill of the selected or active row, the selection highlight, the composer focus ring, hover on menu and sheet rows, the brush on the timeline.
+- **Meadow Green** (`accent`, day `#20975b`, night `#4cc77e`): the open conversation row, the active sidebar row and settings tab, the primary button, links in mail, the underline under the active split tab, unread times and counts, the leader bar in a ranking, the drag handle on hover. Text on it is `accent-ink`.
+- **Meadow Wash** (`accent-soft`, 14% day, 18% night): the fill of the selected or active row and of the chosen row in a selectable list, the selection highlight, the composer focus ring, hover on menu and sheet rows, the brush on the timeline.
 
 ### Secondary
 - **Series** (`series-1` to `series-6`, day `#5a57d6` `#eb6834` `#1baf7a` `#eda100` `#e87ba4` `#008300`, night `#9085e9` `#d95926` `#199e70` `#c98500` `#d55181` `#008300`): declared on `.stats` in src/routes/main/stats/+page.svelte and consumed through `SERIES` in stats.ts. `series-1` is the accent and carries the single series: timeline area, people table bars, globe dots; `series-2` onward appear only when a comparison adds a second line. Never used outside the statistics surface.
 
 ### Tertiary
-- **Amber Signal** (`signal`, day `#d9803b`, night `#e9a35f`): the filled star on a pinned conversation and the now line in the calendar. Nowhere else.
+- **Amber Signal** (`signal`, day `#d87d32`, night `#e9a35f`): the filled star on a pinned conversation, the now line in the calendar, and the warm end of the ambient art and its gradients.
 
 ### Neutral
 - **Paper** (`paper`, day `#faf8f4`, night `#211e1b`): the app ground, the reading pane, mail cards, the inbox list, the statistics page, the globe sea.
@@ -287,7 +287,7 @@ A two tone paper with three steps of elevation, one ink at three opacities, one 
 - **Ink 3** (`ink-3`, 50% day, 52% night): previews, times, counts, captions, placeholders, idle icons, provider glyphs, table headers.
 - **Line** (`line`, 8%): pane borders, dividers, table and list row separators, the hairline on cards, chart gridlines.
 - **Line Strong** (`line-strong`, 16%): the window frame inset, kbd and glass rims, scrollbar thumb, quoted mail rule, globe graticule.
-- **Glass** (`glass`, paper at 78% day, 72% night): the sole floating material, always with blur.
+- **Glass** (`glass`, solid `paper`): the fill of dialogs, menus and pickers. It keeps its name and is opaque.
 
 ### Status
 - **Error** (`error-500` `#d14a33`), **Warn** (`warn-500` `#c98a12`), **Success** (`success-500` `#378b4f`): failure text, the connection dot on provider avatars, nothing structural.
@@ -297,7 +297,7 @@ A two tone paper with three steps of elevation, one ink at three opacities, one 
 
 **The Dot Rule.** Split and label colours appear only as an 8px dot beside the name or as an 18% tint behind a mono pill. They never fill a row, a tab or a button.
 
-**The Single Accent Rule.** Blue violet is the only hue that says "here" or "do this". Amber is reserved for the star and the present moment; status colours are reserved for failure and connection state.
+**The Single Accent Rule.** Green is the only hue that says "here" or "do this". Amber is reserved for the star and the present moment; status colours are reserved for failure and connection state.
 
 **The Grey Glyph Rule.** A provider is shown by its Lucide glyph in `ink-3` with `grayscale`, on the avatar badge, after a name, in a table cell or a "via" line. `providerColor()` colours the title bar badge alone and falls back to `ink-3`. No provider colour reaches a row, an avatar or text.
 
@@ -325,14 +325,14 @@ A two tone paper with three steps of elevation, one ink at three opacities, one 
 - **Caption Label** (mono 400, 11px, uppercase, 0.05em, `ink-3`): palette group headers ("Recent", "This conversation"), date separators in a thread, calendar day names, "via" lines in a person thread, details panel field labels, compose field labels (to, cc, subject). A label over a block of data, never a heading and never above a title.
 
 ### Icon Scale
-Lucide through `@iconify/svelte` at a 1.5px stroke, sized by font size: 14px for inline markers and chevrons, 16px in menus and sheets, 18px in 32px controls and sidebar rows, 20px in the title bar and settings nav, 22px in the palette search and the rail's collapsed state. 11 to 13px only for the provider badge glyph. 28 to 40px only as the single empty state icon.
+Lucide through Iconify at a 1.5px stroke, sized by font size: 14px for inline markers and chevrons, 16px in menus and sheets, 18px in 32px controls and sidebar rows, 20px in the title bar and settings nav, 22px in the palette search and the rail's collapsed state. 11 to 13px only for the provider badge glyph. 28 to 40px only as the single empty state icon.
 
 ### Named Rules
 **The Weight Rank Rule.** Unread is 600 `ink`; read is 500 `ink-2`; preview is 400 `ink-3`. Hierarchy within a row is weight and opacity, never size.
 
 **The Mono Figure Rule.** Every time, count, email address, statistic and keyboard key is set in Martian Mono with tabular figures. A number in the grotesk is a defect.
 
-**The 15 and 17 Rule.** Body is 15px and the one large line per pane is 17px. Nothing in the app is larger than 17px except the empty state icon.
+**The 15 and 17 Rule.** Body is 15px and the one large line per pane is 17px. Only a page header title (20px) and a setup step title (28px) are larger.
 
 ## Layout
 
@@ -348,21 +348,21 @@ The whole window is a 14px rounded sheet on a transparent Tauri window with a 1p
 
 ## Elevation & Depth
 
-Depth is tonal. Three paper steps carry rest, raised and focused; panes meet at 1px `line` borders and cards carry a 1px `line` hairline as an inset box shadow, never a drop shadow. The one exception is glass: floating sheets (command palette, snooze and label sheet, menus, pickers, context menu, modals, the sender drill down on statistics) use `.glass`, which is paper at 72 to 78% with 22px blur and 140% saturation, rimmed with a 1px `line-strong` inset and lifted by one soft shadow. The palette sits over a 20% ink scrim. The globe is flat paper with `paper-3` land and a `line-strong` graticule, no lighting.
+Depth is tonal. Three paper steps carry rest, raised and focused; panes meet at 1px `line` borders and cards carry a 1px `line` hairline as an inset box shadow, never a drop shadow. The one exception is what floats: dialogs, menus, pickers, the context menu and the sender drill down use `.glass`, which is solid paper rimmed with a 1px `line-strong` inset and lifted by one soft shadow. No surface is frosted or see through, and there is no setting that makes one so. The palette sits over a 20% ink scrim. The globe is flat paper with `paper-3` land and a `line-strong` graticule, no lighting.
 
-Motion is one gesture. CSS transitions are off globally (`transition: none !important`, because the WKWebView leaves colour transitions stale), and the `transition-*` utilities still present in markup are inert. The only movement is the `rise` keyframe, 320ms on `--ease-out` (`cubic-bezier(0.16, 1, 0.3, 1)`), on every sheet, panel and page that enters; it is removed under `prefers-reduced-motion`.
+Motion is keyframes, never transitions. CSS transitions are off globally (`transition: none !important`, because the WKWebView leaves colour transitions stale), and the `transition-*` utilities still present in markup are inert. Entry is the `rise` keyframe, 320ms on `--ease-out` (`cubic-bezier(0.16, 1, 0.3, 1)`); a dialog that changes height glides there over 200ms on the same curve; the ambient art and the peeking cat loop slowly. All of it stops under `prefers-reduced-motion`.
 
 ### Shadow Vocabulary
 - **Hairline** (`box-shadow: inset 0 0 0 1px var(--line)`): cards, inputs, avatar rims, hover action clusters.
 - **Rim** (`box-shadow: inset 0 0 0 1px var(--line-strong)`): kbd, the window frame, the glass edge.
-- **Glass lift** (`box-shadow: inset 0 0 0 1px var(--line-strong), 0 24px 60px -24px rgb(0 0 0 / 0.45)`): only on `.glass`.
+- **Lift** (`box-shadow: inset 0 0 0 1px var(--line-strong), 0 24px 60px -24px rgb(0 0 0 / 0.45)`): only on `.glass`, what floats.
 
 ### Named Rules
 **The No Shadow On Panes Rule.** Sidebar, inbox, reading pane, title bar, cards, tables, charts and the composer are flat. A drop shadow belongs only to a floating glass sheet.
 
-**The Glass Floats Rule.** Glass is for things that sit over content and go away: palette, sheets, menus, modals, drill downs. A pane is never glass.
+**The Solid Surface Rule.** Every surface is opaque paper. What floats is lifted by its shadow, not by blur, and a pane never floats.
 
-**The One Motion Rule.** Entry is `rise`; everything else snaps. No transition on colour, size or position.
+**The Keyframe Motion Rule.** Entry is `rise`, a dialog height change glides, the ambient art loops; nothing uses a CSS transition on colour, size or position.
 
 ## Shapes
 
@@ -375,7 +375,8 @@ Four radii and a pill. Controls and icon buttons are 6px (`rounded-md`); rows, i
 - **Primary:** accent fill, `accent-ink` text, 13px at 500, 6px by 12px padding, 32px tall; a kbd inside it uses `accent-ink` at 15% with no rim. Disabled is 40% opacity.
 - **Ghost:** transparent, `ink-2` text, same metrics; hover is `paper-3` fill and `ink` text.
 - **Icon:** 32px square, `ink-3` glyph at 18 to 20px; hover `paper-3` and `ink`; pressed or on state is `accent-soft` fill with `accent` glyph.
-- **Segmented:** a hairline rimmed pill of 10px radius; the on segment is accent fill with `accent-ink`, the rest `paper` with `ink-2`. Used for theme, time format and UI scale.
+- **Segmented:** a hairline rimmed pill of 10px radius; the on segment is accent fill with `accent-ink`, the rest `paper` with `ink-2`. Used for theme, time format and UI scale, and as the one tab strip of a page header.
+- **Every button** shows a tooltip with its label and key on hover, and every enabled control shows the pointer cursor. An action beside a title, a row or a card head is an icon button; a state such as switch on, update or add to path is an icon button at the top right of its card, never a text button or a switch in the body.
 
 ### Chips
 - **Style:** full pill, mono 10px, `ink-2` text, 16px tall, 6px side padding; background is the label colour mixed to 18% in oklab.
@@ -389,7 +390,7 @@ Four radii and a pill. Controls and icon buttons are 6px (`rounded-md`); rows, i
 - **Internal Padding:** 20px on mail cards, 16px on settings cards, 12px by 16px on settings rows, 24px on the sender sheet.
 
 ### Inputs / Fields
-- **Style:** `paper-2` fill (or `paper` when sitting on `paper-2`), hairline, 10px radius, 15px text, 8px by 12px padding, placeholder `ink-3`. The palette's search field is bare at 17px; the GIF picker search is 13px with a leading icon. Query builder and rule editor fields are bare 13 to 14px inputs inside a hairline row.
+- **Style:** `paper-2` fill (or `paper` when sitting on `paper-2`), hairline, 10px radius, 15px text, 8px by 12px padding, placeholder `ink-3`. A mono field is set a step smaller than the text around it, 12.5px, so its wide face does not outweigh the label. The palette's search field is bare at 17px; the GIF picker search is 13px with a leading icon. Query builder and rule editor fields are bare 13 to 14px inputs inside a hairline row.
 - **Focus:** the composer gains a 2px `accent-soft` ring; standalone inputs a 2px accent ring or the global 2px accent outline.
 - **Error / Disabled:** error text 12px `error-500` below the field; disabled is 40% opacity.
 
@@ -406,7 +407,7 @@ Four radii and a pill. Controls and icon buttons are 6px (`rounded-md`); rows, i
 56px grid of 36px avatar, flexible text, right column; 12px side padding, 12px gaps, 10px radius. Line one: name at 15px (600 `ink` unread, 500 `ink-2` read), for mail the latest sender beside it in 400, then the provider glyph row, member count in mono and the amber star. Line two: preview at 13px `ink-2` or `ink-3`, label chips. Right: mono 11px time (`accent` when unread), accent count pill. States: hover `paper-2`, keyboard focus `paper-3`, open `accent-soft`. A hairline action cluster (done, snooze, star) rises on hover at the right edge.
 
 ### Command Palette and Sheets
-A 40rem glass sheet of 18px radius 18vh from the top over a 20% ink scrim, rising with `rise`. Search field at 17px, group labels as Caption Label, 14px result rows of 10px radius with `accent-soft` selection, kbd hints right, a mono 11px footer of keys. Snooze and label sheets are the same material pinned inside the inbox pane; each row leads with its kbd. Emoji and GIF pickers are glass sheets with a 13px search field and a three column grid at 6px gaps.
+A 40rem opaque sheet of 18px radius 18vh from the top over a 20% ink scrim, rising with `rise`. Search field at 17px, group labels as Caption Label, 14px result rows of 10px radius with `accent-soft` selection, kbd hints right, a mono 11px footer of keys. Snooze and label sheets are the same material pinned inside the inbox pane; each row leads with its kbd. Emoji and GIF pickers are opaque sheets with a 13px search field and a three column grid at 6px gaps.
 
 ### Messages
 - **Mail:** a `paper` card, hairline, 20px padding, 17px subject, 32px initials avatar, 14px sender at 600 with mono address and time, then `prose-mail` at 15px over 1.6 with accent underlined links and a `line-strong` left rule on quotes. Hover shows a hairline action cluster at the top right.
@@ -414,10 +415,29 @@ A 40rem glass sheet of 18px radius 18vh from the top over a 20% ink scrim, risin
 - **Person thread:** everything from one person across providers at 80ch, mail as cards and chat as runs, each run opened by a Caption Label "via <connection>" line with the grey provider glyph and a `line` rule either side.
 
 ### Statistics
-A 72rem page on `paper`, opened by a 17px lead paragraph whose figures are mono 16px 500. Charts are inline SVG on paper: the timeline fills `series-1` under a line with an `accent-soft` brush; heatmap and distribution cells step `series-1` by opacity; bars and the people table draw 1.5px `series-1` bars with a 2px right radius; rankings run in CSS columns with a 1px bar under each entry, `accent` for the leader and `paper-3` for the rest; words are a wrapped list sized by count with the top three in `ink`; the globe is an orthographic d3-geo sphere in `paper-2` with `paper-3` land, `line-strong` graticule and `series-1` dots. Tables are `table-fixed` at 13px with 32px `ink-3` headers, 6px by 8px cells, numbers right aligned in mono `ink-2`, rows divided by `line`. A sender drill down opens as a 52rem glass sheet.
+A 72rem page on `paper`, opened by a 17px lead paragraph whose figures are mono 16px 500. Charts are inline SVG on paper: the timeline fills `series-1` under a line with an `accent-soft` brush; heatmap and distribution cells step `series-1` by opacity; bars and the people table draw 1.5px `series-1` bars with a 2px right radius; rankings run in CSS columns with a 1px bar under each entry, `accent` for the leader and `paper-3` for the rest; words are a wrapped list sized by count with the top three in `ink`; the globe is an orthographic d3-geo sphere in `paper-2` with `paper-3` land, `line-strong` graticule and `series-1` dots. Tables are `table-fixed` at 13px with 32px `ink-3` headers, 6px by 8px cells, numbers right aligned in mono `ink-2`, rows divided by `line`. A sender drill down opens as a 52rem opaque sheet.
 
 ### Keys
 `kbd` is mono at 0.72em and 500, `paper-3` fill, `ink-2` text, 0.35em radius, `line-strong` rim. It appears beside every action that has a key.
+
+### Page Header
+Every editing and creation view opens with the page header the samna and nimtech view editors share. Row one: the title at 20px 600 on the left, the primary actions on the right (Dry run, Check, Save), each a labelled button with its icon. Row two: the description as a full paragraph at 13px `ink-3`. Row three: on the left the one tab strip, which on an editor is the view mode, Preview, Code and Both, followed by inline pickers; on the right the icon buttons, ending in the assistant toggle. An inline picker is its label and a small chevron with no border or underline, opening the app's menu. The header is one raised `paper-2` block with no rules between its rows; below it the view fills the pane edge to edge, with no page padding, no card frame and no rounded corners around a code area. Diagnostics sit at the foot of the view.
+
+### Side Panels
+A panel such as the assistant, details or a thread slides in from the right below the page header, takes its own width so the content narrows beside it, and has a draggable edge. It is never an overlay. Its head is 48px: a round accent soft mark, the title, and a close button. ⌘⇧S and Esc close an open panel before anything else. The assistant follows the shared assistant design: an intro and a clickable example when empty, the person's messages as filled accent bubbles on the right, the assistant's as plain bubbles on the left, and one rounded field at the foot with a send arrow inside it.
+
+### Dialogs
+A dialog is a separate window that fits its content and glides to a new height. It is one screen: a list of rows that work in place. A row keeps its height and logo while it works; its progress is a line under it with the spinner and a cancel button at the row's end, and its result, such as a connected account, is a line under it that is itself the control to undo it, highlighting with `paper-3` on hover. A row with something under it sits in a faint rounded `paper-2` group. A form opens below its row in that group and cancelling clears it. Cancel sits at the bottom left, the completing action at the bottom right, and no step counter is shown. In every dialog the cat peeks up over the bottom edge on a slow loop, and a faint green and amber glow drifts in the corners.
+
+### Settings and Setup
+Settings lists are rows divided by `line` under a section heading with a one line description; a row puts its label and hint on the left and its value, control or keys on the right. Groups stack in one column, each titled at 15px 600 with a description below. The setup flow is the one place that uses cards, one per provider, and its steps keep the title row with a back arrow and a refresh at the far right, the description below it, and the action rows on a two column grid so buttons and their texts align. A choice among a few items, such as a model, is a list of selectable rows: the chosen one carries `accent-soft` and a filled check.
+
+### Ambient Art
+The setup views carry line art in two corners, different in each: sweeping curves, S curves, curls and ripples out of the bottom right, a lighter set with one arc out of the top left. Strokes run from 0.6 to 3.2px and from accent green to amber, at falling contrast. Most lines are still; a few travel dashes or sway, and chat bubbles of several shapes and sizes ride the main curve. The waving cat sits faint above the content. The same art frames the browser page that ends a sign in.
+
+### Media Overlay
+An image, video, audio, PDF or text attachment opens in an overlay inside the window over a black gradient, the media as large as fits, with its name, save and close at the top. It is never a dialog window and never carries the cat.
+
 
 ## Do's and Don'ts
 
@@ -427,15 +447,18 @@ A 72rem page on `paper`, opened by a 17px lead paragraph whose figures are mono 
 - **Do** set times, counts, addresses, figures and keys in Martian Mono with `tabular-nums`, and show the key beside the action as a `kbd`.
 - **Do** keep rows at 56px, sidebar and header rows at 32px, bars at 48px, controls at 32px and pane gutters at 16px.
 - **Do** reach for `.hairline` for an edge and `.glass` with `--radius-sheet` for anything that floats; animate its entry with `.rise`.
+- **Do** build an editing view on the page header, fill its pane edge to edge, and let its side panel slide in below the header.
 - **Do** use Lucide line icons on the 14 / 16 / 18 / 20 / 22px scale with the global 1.5px stroke, and show a provider as its glyph in `ink-3` grayscale.
 - **Do** size pane widths in rem and clamp them, so the UI scale setting carries them.
 
 ### Don't:
-- **Don't** put a drop shadow on a pane, a card, a row, a table, a chart or the composer; shadows belong to glass only.
+- **Don't** put a drop shadow on a pane, a card, a row, a table, a chart or the composer; shadows belong to what floats only.
+- **Don't** make a surface frosted, blurred or see through, or offer a setting for it.
+- **Don't** put two tab strips in one header, or a bordered dropdown where an inline picker fits.
 - **Don't** introduce a second grey or a cool neutral; every neutral is warm paper or warm ink at an opacity.
 - **Don't** fill a row, tab, avatar or button with a split, label or provider colour; the dot, the 18% chip and the grey glyph are the whole budget.
 - **Don't** use `series-*` outside `.stats`.
 - **Don't** exceed 17px for text or use a display face; the system has no display tier.
 - **Don't** set a group header or a heading in uppercase or mono; uppercase mono is a Caption Label over data, 11px, never above a title.
 - **Don't** render chat as cards or mail as bubbles; mail is a paper card, chat is a bare run.
-- **Don't** add a CSS transition; the WKWebView leaves them stale, transitions are disabled globally and the only motion is `rise`.
+- **Don't** add a CSS transition; the WKWebView leaves them stale. Motion is keyframes and the dialog height glide.

@@ -303,7 +303,7 @@ fn put_steps<R: Runtime>(window: &Window<R>, steps: Vec<StartStep>) -> Result<()
 pub fn put_finish<R: Runtime>(window: &Window<R>) {
     LAUNCHED.store(true, std::sync::atomic::Ordering::SeqCst);
     if let Err(e) = put_steps(window, get_finish_steps()) {
-        eprintln!("The launch card was not released: {}", e);
+        log::warn!("The launch card was not released: {}", e);
     }
 }
 
@@ -316,7 +316,7 @@ pub async fn put_frame<R: Runtime>(service: &ChatnipService, window: &Window<R>,
     let current = get_current_screen(window, &screens).ok_or_else(|| "No monitor found".to_string())?;
     let frame = get_frame(stored.as_ref(), &screens, &current);
     let duration = if native::reduce_motion(window) { 0 } else { duration };
-    println!("🪟 Window restored to {:.0},{:.0} {:.0}x{:.0} on {}", frame.x, frame.y, frame.width, frame.height, get_screen_for(frame, &screens).map(|screen| screen.key()).unwrap_or_default());
+    log::info!("Window restored to {:.0},{:.0} {:.0}x{:.0} on {}", frame.x, frame.y, frame.width, frame.height, get_screen_for(frame, &screens).map(|screen| screen.key()).unwrap_or_default());
     let grown = native::put_frame(window, &screens, frame, duration);
     tokio::time::sleep(std::time::Duration::from_millis(duration + SETTLE_MS)).await;
     put_finish(window);
@@ -333,7 +333,7 @@ pub async fn put_frame<R: Runtime>(service: &ChatnipService, window: &Window<R>,
 
 pub async fn put_position<R: Runtime>(service: &ChatnipService, window: &Window<R>) -> Result<(), String> {
     if !get_launched() {
-        println!("🪟 Window not saved: the launch is still growing");
+        log::info!("Window not saved: the launch is still growing");
         return Ok(());
     }
     let Some(profile) = Profile::get_active(service.db()).await? else {
@@ -357,7 +357,7 @@ pub async fn put_position<R: Runtime>(service: &ChatnipService, window: &Window<
     if stored.as_ref() == Some(&position) {
         return Ok(());
     }
-    println!("🪟 Window saved at {:.3},{:.3} {:.3}x{:.3} of {} (maximized {}, fullscreen {})", position.x, position.y, position.width, position.height, position.monitor, position.maximized, position.fullscreen);
+    log::info!("Window saved at {:.3},{:.3} {:.3}x{:.3} of {} (maximized {}, fullscreen {})", position.x, position.y, position.width, position.height, position.monitor, position.maximized, position.fullscreen);
     service
         .with_write_lock(move |pool| async move { position.put(&pool, &profile.id).await })
         .await
@@ -368,7 +368,7 @@ pub fn put_closing<R: Runtime>(window: &Window<R>) {
         return;
     };
     if let Err(e) = tauri::async_runtime::block_on(put_position(&service, window)) {
-        eprintln!("Window position was not saved: {}", e);
+        log::warn!("Window position was not saved: {}", e);
     }
 }
 

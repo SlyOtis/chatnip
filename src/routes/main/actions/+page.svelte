@@ -25,10 +25,11 @@
   import PickerPanel from '$lib/components/actions/PickerPanel.svelte'
   import AssistantPanel from '$lib/components/actions/AssistantPanel.svelte'
   import RunPanel from '$lib/components/actions/RunPanel.svelte'
-  import PlayPanel from '$lib/components/actions/PlayPanel.svelte'
+  import type { PlayProps, PlayResult } from '$lib/components/actions/PlayPanel.svelte'
   import RunOutcome from '$lib/components/actions/RunOutcome.svelte'
   import TemplateEditor from '$lib/components/actions/TemplateEditor.svelte'
-  import GroupEditor from '$lib/components/settings/GroupEditor.svelte'
+  import { openDialog } from '$lib/dialog'
+  import { openGroupEditor } from '$lib/tauri/groups'
   import ModelChoice from '$lib/components/settings/ModelChoice.svelte'
 
   let actions = $state<Action[]>([])
@@ -42,8 +43,6 @@
   let selectedNode = $state<string | null>(null)
   let center = $state<'graph' | 'code' | 'runs'>('graph')
   let side = $state<'inspect' | 'picker' | 'assistant'>('picker')
-  let playNode = $state<string | null>(null)
-  let mockOpen = $state(false)
   let playBusy = $state<string | null>(null)
   let settings = $state<Record<string, string>>({})
   let sample = $state<ActionSample | null>(null)
@@ -56,7 +55,6 @@
   let notice = $state<string | null>(null)
   let saving = $state(false)
   let iconOpen = $state(false)
-  let groupDialog = $state<{ group: ActionGroup | null; parentId: string | null } | null>(null)
   let assistInitial = $state('')
   let attachOpen = $state(false)
   let attachButton = $state<HTMLDivElement | null>(null)
@@ -72,7 +70,6 @@
   const sources = $derived(draft ? outputSources(outputs, draft.graph, catalog) : [])
   const node = $derived(draft?.graph.nodes.find((n) => n.id === selectedNode) ?? null)
   const part = $derived(draft ? partOf(draft.graph, catalog, selectedNode) : null)
-  const playing = $derived(playNode ? (draft?.graph.nodes.find((n) => n.id === playNode) ?? null) : null)
   const templating = $derived(templateNode ? (draft?.graph.nodes.find((n) => n.id === templateNode) ?? null) : null)
   const errors = $derived(diagnostics.filter((d) => d.severity === 'error'))
   const needs = $derived(requirementsFor(diagnostics))
@@ -123,8 +120,6 @@
     dirty = false
     selectedNode = null
     run = null
-    playNode = null
-    mockOpen = false
     templateNode = null
     side = 'inspect'
     if (page.url.searchParams.get('id') !== id) goto(actionHref(id), { replaceState: true, keepFocus: true, noScroll: true })
@@ -216,9 +211,26 @@
     runPlay(target, merged.value)
   }
 
-  function editMock(nodeId: string | null) {
-    playNode = playTarget(nodeId)
-    mockOpen = true
+  async function editMock(nodeId: string | null) {
+    if (!current || !draft) return
+    const target = playTarget(nodeId)
+    const node = target ? (draft.graph.nodes.find((n) => n.id === target) ?? null) : null
+    const signature = signatureOf(target)
+    const title = node ? node.label || node.id : draft.name
+    const result = await openDialog<PlayResult, PlayProps>('play', { action_id: current.id, node_id: target, title, inputs: signature.inputs, outputs: signature.outputs, deletable: !node && !current.builtin }, { width: 768, height: 720, label: t('actions.play.title', { name: title }) })
+    settings = await api.getAppSettings().catch(() => settings)
+    if (!result) return
+    if (result.run) run = result.run
+    if (result.steps) switchCenter('runs')
+    if (result.delete) remove()
+  }
+
+  async function editGroup(group: ActionGroup | null, parentId: string | null) {
+    const result = await openGroupEditor('action', group?.id ?? null, parentId)
+    if (!result) return
+    if ('newGroup' in result) return editGroup(null, result.newGroup)
+    if ('newAction' in result) return create(result.newAction)
+    await load()
   }
 
   function switchCenter(next: 'graph' | 'code' | 'runs') {
@@ -457,7 +469,7 @@
       selected={current?.id ?? null}
       onselect={open}
       oncreate={create}
-      ongroup={(group) => (groupDialog = { group, parentId: group?.parent_id ?? null })}
+      ongroup={(group) => editGroup(group, group?.parent_id ?? null)}
       onmove={move}
       ongraph={(action, x, y) => { if (current && !current.builtin && action.id !== current.id) drop(action, x, y) }}
     />
@@ -549,7 +561,7 @@
               <IconButton testid="action-duplicate-chat" icon="lucide:unplug" label={t('actions.attach.duplicateWithout')} onclick={duplicateForChat} />
             {/if}
             <IconButton testid="action-play" icon="lucide:play" label={t('actions.page.dryRun')} keys="⌘↵" busy={playBusy === ''} onclick={() => play(null)} />
-            <IconButton testid="action-more" icon="lucide:ellipsis" label={t('common.more')} keys="⌥⌘↵" active={mockOpen && !playNode} onclick={() => editMock(null)} />
+            <IconButton testid="action-more" icon="lucide:ellipsis" label={t('common.more')} keys="⌥⌘↵" onclick={() => editMock(null)} />
           </span>
         </div>
       </header>
@@ -656,51 +668,6 @@
   {/snippet}
 </PaneGrid>
 
-{#if mockOpen && current && draft}
-  {@const target = playing?.id ?? null}
-  {@const signature = signatureOf(target)}
-  <PlayPanel
-    title={playing ? playing.label || playing.id : draft.name}
-    nodeId={target}
-    inputs={signature.inputs}
-    outputs={signature.outputs}
-    {sample}
-    overrides={overridesOf(target)}
-    run={run?.dry_run ? run : null}
-    busy={playBusy === (target ?? '')}
-    onoverrides={(next) => setOverrides(target, next)}
-    onrun={(inputs) => runPlay(target, inputs)}
-    onsteps={() => { mockOpen = false; switchCenter('runs') }}
-    onclose={() => (mockOpen = false)}
-    ondelete={!playing && !current.builtin ? () => { mockOpen = false; remove() } : undefined}
-  />
-{/if}
-
 {#if iconOpen && draft}
   <IconPicker label={t('actions.page.iconFor', { name: draft.name })} value={draft.icon} fallback="lucide:zap" onpick={(icon) => changed({ ...draft!, icon })} onclose={() => (iconOpen = false)} />
-{/if}
-
-
-{#if groupDialog}
-  {@const context = groupDialog}
-  {#key context}
-    <GroupEditor
-      subject={{ scope: 'action', group: context.group, groups }}
-      parentId={context.parentId}
-      onsaved={() => {
-        groupDialog = null
-        load()
-      }}
-      oncancel={() => (groupDialog = null)}
-      onnewgroup={(parentId) => (groupDialog = { group: null, parentId })}
-      onnewaction={(groupId) => {
-        groupDialog = null
-        create(groupId)
-      }}
-      ondeleted={() => {
-        groupDialog = null
-        load()
-      }}
-    />
-  {/key}
 {/if}

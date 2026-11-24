@@ -3,21 +3,18 @@
   import type { Snippet } from 'svelte'
   import { page } from '$app/state'
   import { goto } from '$app/navigation'
-  import { api, profileSettingsStore, conversationsStore, messagesStore, casePickerStore, openCasePicker } from '$lib/tauri'
+  import { api, profileSettingsStore, conversationsStore, messagesStore, openCasePicker } from '$lib/tauri'
   import { putDetailsOpen, putProfilePatch } from '$lib/tauri/profile'
-  import { closeThread, threadPanelStore } from '$lib/tauri/threads'
   import WindowManager from '$lib/components/window/WindowManager.svelte'
-  import Modals from '$lib/components/modals/Modals.svelte'
-  import CasePicker from '$lib/components/cases/CasePicker.svelte'
-  import NewChatModal from '$lib/components/modals/NewChatModal.svelte'
-  import ChatDialog from '$lib/components/conversation/ChatDialog.svelte'
   import Tooltip from '$lib/tooltip/Tooltip.svelte'
   import Rail from '$lib/components/rail/Rail.svelte'
   import InboxList from '$lib/components/inbox/InboxList.svelte'
   import { DraggableEdge } from 'sly-svelte-pane'
-  import { shellPanel } from '$lib/shell.svelte'
+  import { pagePanel, shellPanel } from '$lib/shell.svelte'
   import { PaneGrid } from '$lib/components/ui'
-  import { modalsShow, modalsClose, modalsStore } from '$lib/modals'
+  import { modalsShow } from '$lib/modals'
+  import { dialogOpen, watchIntents } from '$lib/dialog'
+  import { getCurrentWindow } from '@tauri-apps/api/window'
   import { armSequence, registerShortcut, handleKeydown as shortcutKeydown, setShortcutOverrides } from '$lib/shortcuts'
   import { FEATURES } from '$lib/settings'
   import { foldAll, folds, toggleFocused } from '$lib/collapse'
@@ -50,6 +47,7 @@
     activeGroup,
     activeTag,
     openAdjacent,
+    openTag,
     type InboxView
   } from '$lib/inbox'
   import { get } from 'svelte/store'
@@ -75,6 +73,7 @@
     { key: 'content' },
     { key: $shellPanel?.key ?? 'panel', size: $shellPanel?.size ?? '26rem', min: $shellPanel?.min ?? '18rem', max: $shellPanel?.max ?? '45vw', open: panelOpen, edge: 'start' as const, class: 'bg-paper' }
   ])
+  const pagePanes = $derived([{ key: 'content' }, { key: $shellPanel?.key ?? 'panel', size: $shellPanel?.size ?? '26rem', min: $shellPanel?.min ?? '18rem', max: $shellPanel?.max ?? '45vw', open: panelOpen, edge: 'start' as const, class: 'bg-paper' }])
   const collapsed = $derived($profileSettingsStore?.navigation_collapsed ?? false)
   const glass = $derived($shell.glass)
   const pane = $derived(glass ? $shell.frost : `${$shell.frost} border-r border-line`)
@@ -109,8 +108,24 @@
   }
 
   function modalOpen() {
-    return get(modalsStore).isOpen
+    return dialogOpen()
   }
+
+  onMount(() =>
+    watchIntents((intent) => {
+      if (intent.kind === 'view') {
+        inboxView.set(intent.view as InboxView)
+        goto('/main/conversation')
+      } else if (intent.kind === 'goto') {
+        goto(intent.path)
+      } else if (intent.kind === 'tag') {
+        openTag(intent.tag_id)
+      } else if (intent.kind === 'details') {
+        putDetailsOpen(true)
+      }
+      getCurrentWindow().setFocus().catch(() => {})
+    })
+  )
 
   function viewShortcut(key: string, view: InboxView, description: MessageKey) {
     registerShortcut({
@@ -186,7 +201,22 @@
   }
 
   let showing = false
+  function closePanel(): boolean {
+    const local = get(pagePanel)
+    if (local) {
+      local()
+      return true
+    }
+    const slot = get(shellPanel)
+    if (!slot?.open) return false
+    if (typeof slot.props?.onclose === 'function') (slot.props.onclose as () => void)()
+    else if (slot.key === 'details') putDetailsOpen(false)
+    else return false
+    return true
+  }
+
   function stepSidebars() {
+    if (closePanel()) return
     const rail = !collapsed
     const list = !get(listCollapsed)
     if (rail && list) showing = false
@@ -223,7 +253,7 @@
       description: 'app.shortcut.addToCase',
       category: 'app.shortcutCategory.conversation',
       action: () => {
-        if (modalOpen() || get(casePickerStore)) return
+        if (modalOpen()) return
         const focused = targetIds(focusedItem())
         const current = get(conversationsStore).data.find((c) => c.is_current)
         const ids = page.url.pathname.startsWith('/main/case/') ? [] : focused.length ? focused : current ? [current.id] : []
@@ -349,12 +379,11 @@
       description: 'app.shortcut.close',
       category: 'app.shortcutCategory.conversation',
       action: () => {
-        if (modalOpen()) return modalsClose()
+        if (modalOpen()) return
+        if (closePanel()) return
         if (get(inboxSheet)) return inboxSheet.set(null)
         if (selection.ids.length > 0) return clearSelection()
         if (get(selectedIds).size > 0) return clearSelected()
-        if (get(threadPanelStore).open) return closeThread()
-        putDetailsOpen(false)
       }
     })
     const toggleDetails = () => putDetailsOpen(null)
@@ -387,14 +416,7 @@
   })
 </script>
 
-<WindowManager />
-<Modals />
-{#if FEATURES.cases}
-  <CasePicker />
-{/if}
-<NewChatModal />
-<ChatDialog />
-<Tooltip />
+<WindowManager /><Tooltip />
 
 <div
   id="shell"
@@ -412,7 +434,7 @@
   <div class="relative h-full min-w-0 overflow-clip {pane}">
     <Rail ontoggle={toggleSidebar} />
     {#if !collapsed}
-      <div class="pane-edge right" role="presentation" onpointerdowncapture={(e) => holdPane(e, 'chatnip.sidebar-size', '--sidebar-size', settleSidebar)}>
+      <div class="pane-edge right" role="presentation" data-no-drag onpointerdowncapture={(e) => holdPane(e, 'chatnip.sidebar-size', '--sidebar-size', settleSidebar)}>
       <DraggableEdge options={{ property: '--sidebar-size', anchor: 'right', gridSelector: '#shell' }} />
     </div>
     {/if}
@@ -432,7 +454,16 @@
         {/snippet}
       </PaneGrid>
     {:else}
-      <div class="relative h-full min-h-0 min-w-0" data-content-pane>{@render children?.()}</div>
+      <PaneGrid name="page" panes={pagePanes}>
+        {#snippet pane(key)}
+          {#if key === 'content'}
+            <div class="relative h-full min-h-0 min-w-0" data-content-pane>{@render children?.()}</div>
+          {:else if $shellPanel}
+            {@const Panel = $shellPanel.component}
+            <Panel {...$shellPanel.props ?? {}} />
+          {/if}
+        {/snippet}
+      </PaneGrid>
     {/if}
   </div>
 </div>

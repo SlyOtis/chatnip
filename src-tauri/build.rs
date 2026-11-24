@@ -24,6 +24,7 @@ struct Command {
     name: String,
     doc: String,
     params: Vec<Param>,
+    returns: String,
 }
 
 fn main() {
@@ -64,7 +65,7 @@ fn main() {
         for param in &command.params {
             write!(out, "ParamSpec {{ key: {:?}, rust: {:?}, schema: {:?}, required: {} }}, ", param.key, param.rust, param.schema, param.required).unwrap();
         }
-        out.push_str("] },\n");
+        write!(out, "], returns: {:?} }},\n", command.returns).unwrap();
     }
     out.push_str("];\n");
     let dest = Path::new(&std::env::var("OUT_DIR").expect("OUT_DIR")).join("commands.rs");
@@ -251,7 +252,39 @@ fn describe(function: &syn::ItemFn, structs: &Structs) -> Command {
             required: !optional,
         });
     }
-    Command { name: function.sig.ident.to_string(), doc, params }
+    let returns = match &function.sig.output {
+        syn::ReturnType::Type(_, ty) => returns_of(ty, structs),
+        syn::ReturnType::Default => r#"{"type":"object"}"#.to_string(),
+    };
+    Command { name: function.sig.ident.to_string(), doc, params, returns }
+}
+
+fn loose_of(ty: &syn::Type, structs: &Structs) -> String {
+    let name = last_ident(ty);
+    match name.as_str() {
+        "Vec" => format!(r#"{{"type":"array","items":{}}}"#, generic_args(ty).first().map(|t| loose_of(t, structs)).unwrap_or_else(|| "{}".into())),
+        other => match structs.get(other) {
+            Some(fields) => {
+                let properties: Vec<String> = fields.iter().map(|f| format!("{:?}:{{}}", f.key)).collect();
+                format!(r#"{{"type":"object","description":"{}","properties":{{{}}}}}"#, other, properties.join(","))
+            }
+            None => "{}".to_string(),
+        },
+    }
+}
+
+fn returns_of(ty: &syn::Type, structs: &Structs) -> String {
+    let inner = if last_ident(ty) == "Result" { generic_args(ty).into_iter().next() } else { Some(ty.clone()) };
+    let Some(inner) = inner else { return r#"{"type":"object"}"#.to_string() };
+    let name = last_ident(&inner);
+    match name.as_str() {
+        "Option" | "Value" | "String" | "bool" | "i64" | "u64" | "usize" | "f64" => format!(r#"{{"type":"object","properties":{{"result":{}}}}}"#, if name == "Option" { "{}".to_string() } else { "{}".to_string() }),
+        "Vec" => format!(r#"{{"type":"object","properties":{{"result":{}}}}}"#, loose_of(&inner, structs)),
+        other => match structs.get(other) {
+            Some(_) => loose_of(&inner, structs),
+            None => r#"{"type":"object"}"#.to_string(),
+        },
+    }
 }
 
 fn last_ident(ty: &syn::Type) -> String {

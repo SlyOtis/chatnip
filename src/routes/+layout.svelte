@@ -10,6 +10,8 @@
   import { loadLocale, t } from '$lib/i18n.svelte'
   import { getLaunchDuration, getLaunchReady, getLaunchText, getReducedMotion, launchStep, putLaunchFrame, watchLaunch, watchWindowActivity, watchWindowDrag } from '$lib/window'
   import { loadAppearance, shell } from '$lib/appearance'
+  import MediaOverlay from '$lib/components/modals/MediaOverlay.svelte'
+  import { isDialogWindow } from '$lib/dialog'
   import LockScreen from '$lib/components/LockScreen.svelte'
 
   interface Props {
@@ -24,15 +26,18 @@
   const unwatchTheme = watchTheme()
   let unwatchActivity: (() => void) | undefined
   let unwatchDrag: (() => void) | undefined
-  const launch = getLaunchDuration(getReducedMotion())
-  let grown = $state(false)
-  const ready = $derived(grown && getLaunchReady($launchStep))
+  const dialog = isDialogWindow()
+  const launch = dialog ? 0 : getLaunchDuration(getReducedMotion())
+  let grown = $state(dialog)
+  const ready = $derived(dialog || (grown && getLaunchReady($launchStep)))
   const progress = $derived(getLaunchText($launchStep))
-  let faded = $state(false)
-  const stopLaunch = watchLaunch(() => {
-    grown = true
-    putLaunchFrame(() => api.putWindowFrame(launch), launch)
-  })
+  let faded = $state(dialog)
+  const stopLaunch = dialog
+    ? () => {}
+    : watchLaunch(() => {
+        grown = true
+        putLaunchFrame(() => api.putWindowFrame(launch), launch)
+      })
 
   onMount(async () => {
     unwatchActivity = watchWindowActivity(window, document)
@@ -52,7 +57,7 @@
 </script>
 
 <div class="relative h-full" style={$shell.style} style:--launch-duration="{launch}ms">
-  {#if $shell.glass}
+  {#if $shell.glass && !dialog}
     <div class="bg-glass {$shell.backdropClass ?? ''}" style:background={$shell.backdrop}>
       {#each Array.from({ length: $shell.spots }, (_, index) => index) as spot (spot)}<span class="bg-glass-spot"></span>{/each}
     </div>
@@ -71,4 +76,5 @@
       </div>
     </div>
   {/if}
+  <MediaOverlay />
 </div>

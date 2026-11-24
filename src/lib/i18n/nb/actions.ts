@@ -344,6 +344,7 @@ export default {
   'actions.template.newVersion': 'Her er en ny versjon.',
   'actions.template.editor': 'Redigering',
   'actions.template.preview': 'Forhåndsvisning',
+  'actions.template.both': 'Begge',
   'actions.template.theme': 'Tema',
   'actions.template.day': 'Dag',
   'actions.template.night': 'Natt',

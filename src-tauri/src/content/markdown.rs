@@ -840,7 +840,7 @@ mod tests {
     const FORMATTED: &str = "**Agenda** for _fredag_, ~onsdag~ er avlyst & `Cargo.lock` <ok>";
     const QUOTE: &str = "> Husk å oppdatere\n> før fredag";
     const LISTS: &str = "- gå gjennom PR\n- bestem leverandør\n\n1. demo\n2. retro";
-    const FENCE: &str = "Før\n```rust\nfn main() {\n    println!(\"<hei>\");\n}\n```\nEtter";
+    const FENCE: &str = "Før\n```rust\nfn main() {\n    log::info!(\"<hei>\");\n}\n```\nEtter";
     const LINKS: &str = "Se [agendaen](https://northwind.example/agenda) og https://northwind.example/x.";
     const SNAKE: &str = "some_variable_name og 2 * 3 * 4";
     const LINES: &str = "linje en\nlinje to\n\nny avsnitt";
@@ -867,7 +867,7 @@ mod tests {
     fn html_formats_quote_lists_and_code() {
         assert_eq!(html(QUOTE), "<blockquote>Husk å oppdatere<br>før fredag</blockquote>");
         assert_eq!(html(LISTS), "<ul><li>gå gjennom PR</li><li>bestem leverandør</li></ul><ol><li>demo</li><li>retro</li></ol>");
-        assert_eq!(html(FENCE), "<p>Før</p><pre><code>fn main() {\n    println!(&quot;&lt;hei&gt;&quot;);\n}</code></pre><p>Etter</p>");
+        assert_eq!(html(FENCE), "<p>Før</p><pre><code>fn main() {\n    log::info!(&quot;&lt;hei&gt;&quot;);\n}</code></pre><p>Etter</p>");
         assert_eq!(html("~~~\nraw\n~~~"), "<pre><code>raw</code></pre>");
     }
 
@@ -908,7 +908,7 @@ mod tests {
         assert_eq!(mentions, vec![Mention { id: "U1".to_string(), name: "Kari Nordmann".to_string() }]);
         assert_eq!(teams(HEADINGS).0, "<h1>Plan</h1><h2>Uke <strong>42</strong></h2><p><strong>Detalj</strong></p><p>#hashtag</p>");
         assert_eq!(teams(IMAGE).0, "<p>Se <a href=\"https://northwind.example/d.png\">diagram</a> her</p>");
-        assert_eq!(teams(FENCE).0, "<p>Før</p><codeblock class=\"rust\"><code>fn main() {\n    println!(&quot;&lt;hei&gt;&quot;);\n}</code></codeblock><p>Etter</p>");
+        assert_eq!(teams(FENCE).0, "<p>Før</p><codeblock class=\"rust\"><code>fn main() {\n    log::info!(&quot;&lt;hei&gt;&quot;);\n}</code></codeblock><p>Etter</p>");
         assert_eq!(teams(TABLE).0, "<table><thead><tr><th style=\"text-align:left\">Navn</th><th style=\"text-align:right\">Antall</th></tr></thead><tbody><tr><td style=\"text-align:left\">Kari</td><td style=\"text-align:right\">3</td></tr><tr><td style=\"text-align:left\">Ola &amp; co</td><td style=\"text-align:right\"><strong>12</strong></td></tr></tbody></table>");
         assert_eq!(teams(FORMATTED).0, html(FORMATTED));
         assert_eq!(teams("<script>x</script> <u>u</u>").0, "<p>&lt;script&gt;x&lt;/script&gt; <u>u</u></p>");
@@ -921,7 +921,7 @@ mod tests {
         assert_eq!(slack(FORMATTED), "*Agenda* for _fredag_, ~onsdag~ er avlyst &amp; `Cargo.lock` &lt;ok&gt;");
         assert_eq!(slack(QUOTE), "> Husk å oppdatere\n> før fredag");
         assert_eq!(slack(LISTS), "• gå gjennom PR\n• bestem leverandør\n\n1. demo\n2. retro");
-        assert_eq!(slack(FENCE), "Før\n```\nfn main() {\n    println!(\"&lt;hei&gt;\");\n}\n```\nEtter");
+        assert_eq!(slack(FENCE), "Før\n```\nfn main() {\n    log::info!(\"&lt;hei&gt;\");\n}\n```\nEtter");
         assert_eq!(slack(LINKS), "Se <https://northwind.example/agenda|agendaen> og <https://northwind.example/x>.");
         assert_eq!(slack(SNAKE), SNAKE);
         assert_eq!(slack(LINES), LINES);
@@ -947,7 +947,7 @@ mod tests {
         assert_eq!(google_chat(FORMATTED), "*Agenda* for _fredag_, ~onsdag~ er avlyst & `Cargo.lock` <ok>");
         assert_eq!(google_chat(QUOTE), QUOTE);
         assert_eq!(google_chat(LISTS), LISTS);
-        assert_eq!(google_chat(FENCE), "Før\n```\nfn main() {\n    println!(\"<hei>\");\n}\n```\nEtter");
+        assert_eq!(google_chat(FENCE), "Før\n```\nfn main() {\n    log::info!(\"<hei>\");\n}\n```\nEtter");
         assert_eq!(google_chat(LINKS), "Se <https://northwind.example/agenda|agendaen> og <https://northwind.example/x>.");
         assert_eq!(google_chat(SNAKE), SNAKE);
         assert_eq!(google_chat(LINES), LINES);
@@ -959,7 +959,7 @@ mod tests {
         assert_eq!(plain(FORMATTED), "Agenda for fredag, onsdag er avlyst & Cargo.lock <ok>");
         assert_eq!(plain(QUOTE), QUOTE);
         assert_eq!(plain(LISTS), LISTS);
-        assert_eq!(plain(FENCE), "Før\nfn main() {\n    println!(\"<hei>\");\n}\nEtter");
+        assert_eq!(plain(FENCE), "Før\nfn main() {\n    log::info!(\"<hei>\");\n}\nEtter");
         assert_eq!(plain(LINKS), "Se agendaen (https://northwind.example/agenda) og https://northwind.example/x.");
         assert_eq!(plain(SNAKE), SNAKE);
         assert_eq!(plain(LINES), LINES);

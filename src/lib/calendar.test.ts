@@ -7,7 +7,7 @@ function calendar(id: string, overrides: Partial<ProviderCalendar> = {}): Provid
 }
 
 function sourceOf(overrides: Partial<EventSource>): EventSource {
-  return { event_id: 'e', calendar_id: 'c', calendar_name: 'Work', colour: null, provider_id: 'p', provider_type: 'microsoft', provider_external_id: null, response_status: null, online_meeting_url: null, ...overrides }
+  return { event_id: 'e', calendar_id: 'c', calendar_name: 'Work', colour: null, provider_id: 'p', provider_type: 'microsoft', provider_external_id: null, response_status: null, online_meeting_url: null, can_write: true, ...overrides }
 }
 
 describe('calendar targets', () => {

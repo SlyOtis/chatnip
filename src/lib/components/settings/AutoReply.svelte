@@ -66,7 +66,7 @@
 </script>
 
 <div data-testid="auto-reply" data-provider={provider.id} data-ready={loaded} class="border-b border-line pb-3 last:border-b-0">
-  <Row label={provider.namespace ? `${provider.name} · ${provider.namespace}` : provider.name} hint={t('settings.autoReply.hint')}>
+  <Row label={provider.name} hint={t('settings.autoReply.hint')}>
     <Switch testid="auto-reply-enabled" label={t('settings.autoReply.enabled')} bind:checked={reply.enabled} />
   </Row>
   {#if reply.enabled}

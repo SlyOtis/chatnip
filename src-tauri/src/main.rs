@@ -36,7 +36,7 @@ use commands::{
     post_provider_auth, post_slack_connection, get_connection_setup, post_admin_consent, post_imap_connection, delete_provider, get_app_settings, put_app_setting,
     get_tags, post_tag, put_tag, put_tag_favourites, delete_tag, get_object_tags, get_tagged_objects, put_object_tag, delete_object_tag,
     get_assistant_runs,
-    get_events, get_proposed_events, post_event, put_event, delete_event, get_calendar_export, post_export, get_calendars, put_calendar, put_event_merge, post_log, get_platform, put_window_position, put_window_frame,
+    get_events, get_proposed_events, post_event, put_event, delete_event, get_calendar_export, post_export, get_calendars, put_calendar, put_event_merge, get_free_busy, post_event_draft, post_log, get_platform, put_window_position, put_window_frame,
     post_provider_connection, get_providers, get_users, get_provider_theme, put_provider_theme, get_asset,
     post_conversation, post_conversation_merge, post_conversation_link, get_conversation_links, delete_conversation_link, get_merge_groups, post_merge_group, delete_merge_group_items,
     post_thread, post_thread_reply, get_thread_messages,
@@ -93,22 +93,23 @@ impl ChatnipService {
     {
         use tokio::time::{timeout, Duration};
         
-        println!("🔒 Attempting to acquire write lock...");
+        log::debug!("Attempting to acquire write lock...");
         let permit = timeout(Duration::from_secs(30), self.write_semaphore.acquire())
             .await
             .map_err(|_| "Timeout waiting for write lock".to_string())?
             .map_err(|e| format!("Failed to acquire write lock: {}", e))?;
         
-        println!("✅ Write lock acquired");
+        log::debug!("Write lock acquired");
         let result = operation(self.db.clone()).await;
         drop(permit);
-        println!("🔓 Write lock released");
+        log::debug!("Write lock released");
         result
     }
 }
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    env_logger::Builder::from_env(env_logger::Env::new().filter_or("CHATNIP_LOG", if cli::wants_cli(&args) { "warn" } else { "info" })).format_timestamp(None).init();
     if let Err((code, e)) = cli::configure(&args) {
         cli::style::fail(&e);
         std::process::exit(code);
@@ -129,11 +130,26 @@ fn main() {
             if let Some(window) = app.get_webview_window("main").map(|window| window.as_ref().window()) {
                 services::window_service::put_start(&window)?;
             }
+            if let Err(e) = tauri::async_runtime::block_on(services::tray_service::apply(app.handle())) {
+                log::warn!("The menu bar icon was not set up: {}", e);
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { .. } = event {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() != "main" {
+                    return;
+                }
                 services::window_service::put_closing(window);
+                for (label, dialog) in window.app_handle().webview_windows() {
+                    if label.starts_with("dialog-") {
+                        dialog.close().ok();
+                    }
+                }
+                if tauri::async_runtime::block_on(services::tray_service::close_to_tray(window.app_handle())) {
+                    api.prevent_close();
+                    window.hide().ok();
+                }
             }
         })
         .build(app_context())
@@ -146,6 +162,7 @@ fn main() {
             services::outbound_service::quit(handle);
         }
         tauri::RunEvent::Exit => cli::engine::remove_socket(handle),
+        tauri::RunEvent::Reopen { .. } => services::tray_service::show_window(handle),
         _ => {}
     });
 }
@@ -189,6 +206,34 @@ pub fn app_builder() -> tauri::Builder<tauri::Wry> {
                     }
                 };
                 
+                if let Some((message_id, attachment_id)) = decoded_path.strip_prefix("attachment/").and_then(|rest| rest.split_once('/')) {
+                    let service = app_handle.state::<ChatnipService>();
+                    let cache = app_handle.path().app_cache_dir().unwrap_or_else(|_| app_data_dir.join("cache"));
+                    let kind = crate::services::attachment_service::attachments(service.db(), message_id)
+                        .await
+                        .ok()
+                        .and_then(|all| all.into_iter().find(|a| a.id == attachment_id))
+                        .map(|a| a.content_type)
+                        .filter(|kind| !kind.is_empty())
+                        .unwrap_or_else(|| "application/octet-stream".to_string());
+                    let found = crate::services::attachment_service::cached_by_id(service.db(), &app_data_dir, &cache, message_id, attachment_id).await;
+                    let response = match found.and_then(|path| std::fs::read(&path).map_err(|e| e.to_string())) {
+                        Ok(content) => tauri::http::Response::builder()
+                            .status(200)
+                            .header("Content-Type", kind)
+                            .header("Cache-Control", "private, max-age=86400")
+                            .header("Access-Control-Allow-Origin", "*")
+                            .body(content)
+                            .unwrap(),
+                        Err(error) => {
+                            log::warn!("The attachment {} of message {} did not load: {}", attachment_id, message_id, error);
+                            tauri::http::Response::builder().status(404).body(Vec::new()).unwrap()
+                        }
+                    };
+                    responder.respond(response);
+                    return;
+                }
+
                 let file_path = app_data_dir.join(&decoded_path);
                 
                 if !file_path.exists() || !file_path.is_file() {
@@ -300,6 +345,8 @@ pub fn app_builder() -> tauri::Builder<tauri::Wry> {
             put_event,
             commands::put_event_response,
             delete_event,
+            get_free_busy,
+            post_event_draft,
             get_calendar_export,
             post_export,
             commands_people::get_people,
@@ -542,67 +589,69 @@ pub fn start_blocking(handle: tauri::AppHandle, gui: bool) -> Result<(), Box<dyn
                             services::security_service::set_locked(true);
                         }
                         handle.manage(ChatnipService::new(pool.clone()));
-                        println!("✅ Service initialized successfully");
+                        log::debug!("Service initialized successfully");
                         let _ = tx.send(Ok(()));
                         if let Err(e) = models::AppSetting::seed_from_env(&pool).await {
-                            eprintln!("Settings were not seeded from the environment: {}", e);
+                            log::warn!("Settings were not seeded from the environment: {}", e);
                         }
                         match services::security_service::migrate_secrets(&pool).await {
                             Ok(0) => {}
-                            Ok(moved) => println!("🔐 Moved {} secrets into the keychain", moved),
-                            Err(e) => eprintln!("⚠️ Secrets were not moved into the keychain: {}", e),
+                            Ok(moved) => log::info!("Moved {} secrets into the keychain", moved),
+                            Err(e) => log::warn!("Secrets were not moved into the keychain: {}", e),
                         }
+                        #[cfg(any(feature = "mock", test))]
                         if fresh {
                             for kind in providers::mock::MockKind::ALL {
                                 match commands_people::post_mock_connection(handle.clone(), handle.state::<ChatnipService>(), kind.key().to_string()).await {
                                     Ok(provider) => {
                                         if let Err(e) = services::connection_service::sync_provider(&handle, &pool, &provider.id).await {
-                                            eprintln!("The {} test client did not sync: {}", kind.key(), e);
+                                            log::warn!("The {} test client did not sync: {}", kind.key(), e);
                                         }
                                     }
-                                    Err(e) => eprintln!("The {} test client was not connected: {}", kind.key(), e),
+                                    Err(e) => log::warn!("The {} test client was not connected: {}", kind.key(), e),
                                 }
                             }
                         }
                         // Do profile validation first
                         if gui { match models::Profile::get_active(&pool).await {
                             Ok(Some(profile)) => {
-                                println!("🔑 Found active profile: {}", profile.name);
+                                log::debug!("Found active profile: {}", profile.name);
                                 if let Err(e) = profile.validate_providers(&pool).await {
-                                    eprintln!("⚠️ Failed to validate providers for profile {}: {}", profile.name, e);
+                                    log::error!("Failed to validate providers for profile {}: {}", profile.name, e);
                                 }
                             }
                             Ok(None) => {
-                                println!("ℹ️ No active profile found, skipping provider validation");
+                                log::info!("No active profile found, skipping provider validation");
                             }
                             Err(e) => {
-                                eprintln!("⚠️ Failed to get active profile: {}", e);
+                                log::error!("Failed to get active profile: {}", e);
                             }
                         } }
                         
                         if let (true, Ok(Some(profile))) = (gui, models::Profile::get_active(&pool).await) {
                             if let Err(e) = models::Tag::ensure_defaults(&pool, &profile.id).await {
-                                eprintln!("Inbox splits were not seeded: {}", e);
+                                log::warn!("Inbox splits were not seeded: {}", e);
                             }
                             if let Err(e) = models::Tag::migrate_favourites(&pool, &profile.id).await {
-                                eprintln!("Stars and favourites were not moved to tags: {}", e);
+                                log::warn!("Stars and favourites were not moved to tags: {}", e);
                             }
                             if let Err(e) = models::inbox::Inbox::ensure_defaults(&pool, &profile.id).await {
-                                eprintln!("Inboxes were not created: {}", e);
+                                log::warn!("Inboxes were not created: {}", e);
                             }
                             if let Err(e) = services::intelligence_service::ensure_defaults(&pool, &profile.id).await {
-                                eprintln!("Intelligence defaults were not seeded: {}", e);
+                                log::warn!("Intelligence defaults were not seeded: {}", e);
                             }
                             if let Err(e) = services::action_service::ensure_defaults(&pool, &profile.id).await {
-                                eprintln!("Default actions were not seeded: {}", e);
+                                log::warn!("Default actions were not seeded: {}", e);
                             }
                             if let Err(e) = services::people_service::rematch(&pool, &profile.id).await {
-                                eprintln!("People were not matched: {}", e);
+                                log::warn!("People were not matched: {}", e);
                             }
+                            #[cfg(any(feature = "mock", test))]
                             if commands_people::mock_enabled(&pool).await {
                                 let app_data = handle.path().app_data_dir().ok();
                                 if let Err(e) = providers::mock::seed::seed(&pool, &profile.id, app_data.as_deref()).await {
-                                    eprintln!("Mock data was not seeded: {}", e);
+                                    log::warn!("Mock data was not seeded: {}", e);
                                 }
                             }
                         }
@@ -616,10 +665,10 @@ pub fn start_blocking(handle: tauri::AppHandle, gui: bool) -> Result<(), Box<dyn
                             services::history_service::spawn_retry(handle.clone());
                             cli::engine::serve_socket(server);
                         }
-                        println!("✅ Startup tasks finished");
+                        log::info!("Startup tasks finished");
                     }
                     Err(e) => {
-                        eprintln!("❌ Failed to create database pool: {}", e);
+                        log::error!("Failed to create database pool: {}", e);
                         let _ = tx.send(Err(e));
                     }
                 }
@@ -629,14 +678,14 @@ pub fn start_blocking(handle: tauri::AppHandle, gui: bool) -> Result<(), Box<dyn
             match rx.recv_timeout(std::time::Duration::from_secs(30)) {
                 Ok(Ok(())) => Ok(()),
                 Ok(Err(e)) => {
-                    eprintln!("❌ Failed to initialize: {}", e);
+                    log::error!("Failed to initialize: {}", e);
                     Err(Box::new(std::io::Error::new(
                         std::io::ErrorKind::Other,
                         format!("Failed to initialize: {}", e)
                     )))
                 }
                 Err(_) => {
-                    eprintln!("❌ Service initialization timed out");
+                    log::warn!("Service initialization timed out");
                     Err(Box::new(std::io::Error::new(
                         std::io::ErrorKind::TimedOut,
                         "Service initialization timed out"

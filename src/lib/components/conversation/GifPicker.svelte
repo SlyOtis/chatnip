@@ -1,17 +1,19 @@
 <script lang="ts">
   import Icon from '@iconify/svelte'
-  import { onMount } from 'svelte'
+  import { getContext, onMount } from 'svelte'
   import { api } from '$lib/tauri'
   import type { ContentGroup, ContentItem, GifCursor, GifResult, PutContentInput } from '$lib/tauri/types'
   import { GIF_CATEGORIES, appendResults, contentSrc, favouriteInput, favouriteItems, gifSrc, isVideo, isVisual, mostUsed, parseTags, recentlyUsed, resultKey, savedUrls } from '$lib/media'
   import { reorder } from '$lib/inbox'
   import { Field, Kbd, MenuItem, Sheet } from '$lib/components/ui'
-  import { anchored, type Align, type Box, type Side } from '$lib/popover'
+  import type { Align, Box, Side } from '$lib/popover'
+  import { openDialog } from '$lib/dialog'
   import { t } from '$lib/i18n.svelte'
 
   interface Props {
-    onpick: (item: ContentItem) => void
-    onclose: () => void
+    onpick?: (item: ContentItem) => void
+    onclose?: () => void
+    onresult?: (result: { item: ContentItem }) => void
     at?: Box | (() => Box | null) | null
     side?: Side
     align?: Align
@@ -25,7 +27,9 @@
     text: string
   }
 
-  let { onpick, onclose, at = null, side = 'below', align = 'end' }: Props = $props()
+  let { onpick, onclose, onresult, at = null, side = 'below', align = 'end' }: Props = $props()
+
+  const inDialog = getContext<boolean | undefined>('dialog') === true
 
   let tab = $state('mine')
   let tagFilter = $state<string | null>(null)
@@ -150,7 +154,7 @@
       const known = result.content_id ? (library.find((item) => item.id === result.content_id) ?? (await api.getContent()).find((item) => item.id === result.content_id)) : undefined
       const item = known ?? (await api.postContent(favouriteInput(result, query, false)))
       if (item.kind !== 'emoji') merge(item)
-      onpick(item)
+      onresult?.({ item })
     } catch (error) {
       failure = String(error)
     }
@@ -178,7 +182,7 @@
       pressed = false
       return
     }
-    onpick(item)
+    onresult?.({ item })
   }
 
   function openMenu(item: ContentItem, e: MouseEvent) {
@@ -255,6 +259,14 @@
   }
 
   onMount(() => {
+    if (!inDialog) {
+      openDialog<{ item: ContentItem }>('gif-picker', {}, { width: 416, height: 560, label: t('content.title') })
+        .then((result) => {
+          if (result) onpick?.(result.item)
+        })
+        .finally(() => onclose?.())
+      return
+    }
     Promise.all([api.getContent(), api.getAppSettings(), api.getContentGroups()])
       .then(([items, settings, list]) => {
         library = items.filter((item) => item.kind !== 'emoji' && isVisual(item))
@@ -271,8 +283,9 @@
   })
 </script>
 
-<div bind:this={picker} class="relative w-[26rem] max-w-[90vw]" use:anchored={{ at, side, align, onclose }}>
-  <Sheet label={t('content.title')} width="100%" anchored onclose={() => (menu ? (menu = null) : onclose())}>
+{#if inDialog}
+<div bind:this={picker} class="relative flex min-h-0 flex-1 flex-col" data-side={side} data-align={align} data-anchored={at ? '1' : undefined}>
+  <Sheet label={t('content.title')} width="100%" onclose={() => (menu ? (menu = null) : onclose?.())}>
     <div class="flex flex-col gap-2 px-2 pt-2">
       <Field bind:value={query} size="sm" placeholder={t('content.picker.search')} oninput={handleInput} autofocus />
       <div class="flex items-center gap-3 overflow-x-auto px-1 text-[13px] whitespace-nowrap" role="tablist" aria-label={t('conversation.gif.shelves')}>
@@ -292,7 +305,7 @@
       </div>
     </div>
 
-    <div class="max-h-[22rem] min-h-[12rem] overflow-y-auto p-2" onscroll={handleScroll}>
+    <div class="max-h-[60vh] min-h-[12rem] overflow-y-auto p-2" onscroll={handleScroll}>
       {#if failure}
         <p class="px-2 py-1 text-[12px] text-error-500">{failure}</p>
       {/if}
@@ -433,3 +446,4 @@
     </div>
   {/if}
 </div>
+{/if}

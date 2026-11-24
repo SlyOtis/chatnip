@@ -1,10 +1,9 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { boxOf, type Box } from '$lib/popover'
-  import { modalsClose } from '$lib/modals'
-  import { api, profileStore, providersStore, putAccountUsed } from '$lib/tauri'
+  import { api, profileStore, providersStore } from '$lib/tauri'
   import type { StatusModalData } from '$lib/types'
-  import { updatePresence } from '$lib/tauri/presence'
+  import type { StatusResult } from '$lib/modals'
   import EmojiPicker from '$lib/components/EmojiPicker.svelte'
   import EmojiGlyph from '$lib/components/shared/EmojiGlyph.svelte'
   import { canonicalEmoji } from '$lib/emoji'
@@ -12,7 +11,12 @@
   import { Button, MenuItem, Select, Sheet } from '$lib/components/ui'
   import { t } from '$lib/i18n.svelte'
 
-  let { initial_emoji = '', initial_text = '', provider_id }: StatusModalData = $props()
+  interface Props extends StatusModalData {
+    onclose: () => void
+    onresult: (result: StatusResult) => void
+  }
+
+  let { initial_emoji = '', initial_text = '', provider_id, onclose, onresult }: Props = $props()
 
   let status_emoji = $state(untrack(() => initial_emoji))
   let status_text = $state(untrack(() => initial_text))
@@ -80,16 +84,14 @@
     if (!user) return
     try {
       await api.putUserStatus({ status: 'online', status_text: text, status_emoji: emoji, status_expiration: expiration, provider_id: provider_id ?? null })
-      updatePresence(user, { status: 'online', status_text: text, status_emoji: emoji, status_expiration: expiration })
-      putAccountUsed(provider_id)
-      modalsClose()
+      onresult({ user_id: user, presence: { status: 'online', status_text: text, status_emoji: emoji, status_expiration: expiration } })
     } catch (error) {
       failure = String(error)
     }
   }
 </script>
 
-<Sheet label={t('modals.status.setTitle')} width="26rem" onclose={modalsClose}>
+<Sheet label={t('modals.status.setTitle')} width="26rem" onclose={onclose}>
   <div class="px-5 pb-3 pt-5">
     <h2 class="text-[15px] font-semibold tracking-tight text-ink">{t('modals.status.title')}</h2>
     {#if account}
@@ -123,7 +125,7 @@
   {/if}
   {#snippet footer()}
     <Button onclick={() => apply('', '', null)}>{t('modals.status.clear')}</Button>
-    <Button class="ml-auto" onclick={modalsClose}>{t('common.cancel')}</Button>
+    <Button class="ml-auto" onclick={onclose}>{t('common.cancel')}</Button>
     <Button variant="primary" onclick={() => apply(status_text, status_emoji, calculateExpiration())}>{t('common.save')}</Button>
   {/snippet}
 </Sheet>

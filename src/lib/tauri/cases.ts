@@ -1,6 +1,8 @@
 import { derived, writable } from 'svelte/store'
 import type { CaseExpectation, CaseFile, CaseStatus, Message } from './types'
 import { getCases } from './api'
+import { openDialog } from '$lib/dialog'
+import type { CasePickerProps } from '$lib/components/cases/CasePicker.svelte'
 import { formatDate, t, type MessageKey } from '$lib/i18n.svelte'
 import { startOfDay } from '$lib/dates'
 
@@ -14,20 +16,15 @@ export const casesStore = writable<CaseFile[]>([])
 
 export const casesById = derived(casesStore, ($cases) => new Map($cases.map((c) => [c.id, c])))
 
-export const casePickerStore = writable<CasePickerTarget | null>(null)
-
 export async function loadCases(): Promise<CaseFile[]> {
   const cases = await getCases()
   casesStore.set(cases)
   return cases
 }
 
-export function openCasePicker(target: CasePickerTarget) {
-  casePickerStore.set(target)
-}
-
-export function closeCasePicker() {
-  casePickerStore.set(null)
+export function openCasePicker(target: CasePickerTarget): Promise<null> {
+  const targeted = target.conversationIds.length > 0 || target.messageIds.length > 0
+  return openDialog<null, CasePickerProps>('case-picker', { conversation_ids: target.conversationIds, message_ids: target.messageIds, create: target.create ?? false }, { width: 448, height: 480, label: t(targeted ? 'inbox.addToCase' : 'cases.title') })
 }
 
 export const CASE_STATUSES: { value: CaseStatus; label: MessageKey }[] = [
@@ -36,7 +33,7 @@ export const CASE_STATUSES: { value: CaseStatus; label: MessageKey }[] = [
   { value: 'done', label: 'cases.status.done' }
 ]
 
-export const CASE_COLORS = ['#1f9d55', '#d6573a', '#2f9e6e', '#c9a227', '#3a8fd6', '#b84fb0', '#6b7280'] as const
+export const CASE_COLORS = ['#20975b', '#d6573a', '#2f9e6e', '#c9a227', '#3a8fd6', '#b84fb0', '#6b7280'] as const
 
 export function waitingCount(c: CaseFile): number {
   return c.pending_count + c.overdue_count

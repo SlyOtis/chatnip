@@ -6,11 +6,13 @@ use std::process::Command;
 pub const NAME: &str = "chatnip";
 pub const SHORT: &str = "cnip";
 pub const PLUGIN_ID: &str = "chatnip@chatnip";
-pub const SKILL: &str = include_str!("../../skill/chatnip/SKILL.md");
+pub const SKILL: &str = include_str!("../../../.claude/skills/chatnip/SKILL.md");
 const CONFIG_DIR: &str = ".chatnip";
 const PLUGIN_DIR: &str = "plugin";
 const LINK_DIR: &str = ".local/bin";
 const MANIFEST: &str = ".claude-plugin/plugin.json";
+const DESKTOP_CONFIG: &str = "Library/Application Support/Claude/claude_desktop_config.json";
+const BUILD_DIR: &str = "target";
 const HOME_ENV: &str = "CHATNIP_HOME";
 const MOCK_ENV: &str = "CHATNIP_USE_DEBUG";
 const DESCRIPTION: &str = "Read and work every Chatnip inbox from any repo: the chatnip skill and an mcp server exposing every Chatnip command as a tool.";
@@ -60,6 +62,41 @@ pub fn link_dir() -> PathBuf {
 pub fn executable() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| format!("The running binary could not be found: {}", e))?;
     Ok(std::fs::canonicalize(&exe).unwrap_or(exe))
+}
+
+pub fn under_target(path: &Path) -> bool {
+    path.components().any(|part| part.as_os_str() == BUILD_DIR)
+}
+
+pub fn desktop_config_path() -> PathBuf {
+    home().join(DESKTOP_CONFIG)
+}
+
+pub fn install_desktop(path: &Path, executable: &str, options: &PluginOptions) -> Result<(), String> {
+    let mut content = match std::fs::read_to_string(path) {
+        Ok(text) if !text.trim().is_empty() => serde_json::from_str::<Value>(&text).map_err(|e| format!("{} is not a json object: {}", path.display(), e))?,
+        Ok(_) => json!({}),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!({}),
+        Err(e) => return Err(format!("{} could not be read: {}", path.display(), e)),
+    };
+    let Some(root) = content.as_object_mut() else { return Err(format!("{} is not a json object", path.display())) };
+    let servers = root.entry("mcpServers").or_insert_with(|| json!({}));
+    let Some(servers) = servers.as_object_mut() else { return Err(format!("mcpServers in {} is not a json object", path.display())) };
+    servers.insert(NAME.to_string(), manifest(executable, options)["mcpServers"][NAME].clone());
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("{} could not be created: {}", parent.display(), e))?;
+    }
+    std::fs::write(path, format!("{:#}\n", content)).map_err(|e| format!("{} could not be written: {}", path.display(), e))
+}
+
+pub fn desktop(options: &PluginOptions) -> Result<Option<PathBuf>, String> {
+    let path = desktop_config_path();
+    if !path.parent().map(Path::is_dir).unwrap_or(false) {
+        return Ok(None);
+    }
+    let exe = executable()?;
+    install_desktop(&path, &exe.to_string_lossy(), &options.resolved())?;
+    Ok(Some(path))
 }
 
 pub fn expand_home(path: &str) -> String {
@@ -316,6 +353,32 @@ mod tests {
         assert!(std::fs::symlink_metadata(&target).unwrap().file_type().is_symlink());
         assert!(std::fs::symlink_metadata(dir.path().join(SHORT)).unwrap().file_type().is_symlink());
         assert!(link(Some(dir.path().to_path_buf())).is_ok());
+    }
+
+    #[test]
+    fn the_desktop_config_gains_the_server_and_keeps_every_other_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Claude").join("claude_desktop_config.json");
+        install_desktop(&path, "/opt/chatnip", &PluginOptions::default()).unwrap();
+        let written: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(written["mcpServers"][NAME], json!({ "command": "/opt/chatnip", "args": ["mcp"] }));
+        std::fs::write(&path, r#"{"mcpServers":{"sauth":{"command":"/usr/local/bin/sauth","args":["mcp"]},"chatnip":{"command":"/old"}},"globalShortcut":"Alt+Space"}"#).unwrap();
+        install_desktop(&path, "/Applications/Chatnip.app/Contents/MacOS/chatnip", &PluginOptions { home: Some("/tmp/cn-home".into()), mock: true }).unwrap();
+        let merged: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(merged["globalShortcut"], "Alt+Space");
+        assert_eq!(merged["mcpServers"]["sauth"]["command"], "/usr/local/bin/sauth");
+        assert_eq!(merged["mcpServers"][NAME]["command"], "/Applications/Chatnip.app/Contents/MacOS/chatnip");
+        assert_eq!(merged["mcpServers"][NAME]["env"], json!({ "CHATNIP_HOME": "/tmp/cn-home", "CHATNIP_USE_DEBUG": "true" }));
+        std::fs::write(&path, "[]").unwrap();
+        assert!(install_desktop(&path, "/opt/chatnip", &PluginOptions::default()).is_err());
+    }
+
+    #[test]
+    fn a_build_folder_binary_is_recognised() {
+        assert!(under_target(Path::new("/Users/me/chatnip/src-tauri/target/debug/chatnip")));
+        assert!(under_target(Path::new("/Users/me/chatnip/src-tauri/target/release/bundle/macos/Chatnip.app/Contents/MacOS/chatnip")));
+        assert!(!under_target(Path::new("/Applications/Chatnip.app/Contents/MacOS/chatnip")));
+        assert!(!under_target(Path::new("/Users/me/targets/chatnip")));
     }
 
     #[test]

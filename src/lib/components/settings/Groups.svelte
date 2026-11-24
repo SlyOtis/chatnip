@@ -2,12 +2,14 @@
   import Icon from '@iconify/svelte'
   import { api, conversationsStore, groupsStore, tagRecordsStore, loadGroups } from '$lib/tauri'
   import type { Group } from '$lib/tauri/types'
-  import { buildTree, canNest, describeQuery, flattenTree, groupUnread, type GroupNode } from '$lib/tauri/groups'
+  import { buildTree, canNest, describeQuery, flattenTree, groupUnread, openGroupEditor, type GroupNode } from '$lib/tauri/groups'
   import { Button, IconButton, Section } from '$lib/components/ui'
-  import GroupEditor from './GroupEditor.svelte'
   import { t } from '$lib/i18n.svelte'
 
-  let editing = $state<{ group: Group | null; parentId: string | null } | null>(null)
+  async function edit(group: Group | null, parentId: string | null) {
+    const result = await openGroupEditor('conversation', group?.id ?? null, parentId)
+    if (result && 'newGroup' in result) edit(null, result.newGroup)
+  }
   let failure = $state<string | null>(null)
   let dragging = $state<string | null>(null)
   let dropTarget = $state<{ id: string | null; where: 'before' | 'inside' } | null>(null)
@@ -102,7 +104,7 @@
 
 <Section id="organise.groups" title={t('settings.inbox.groups')} description={t('settings.groups.description')} total={visible.length}>
   {#snippet actions()}
-    <Button variant="primary" icon="lucide:plus" onclick={() => (editing = { group: null, parentId: null })}>{t('settings.group.new')}</Button>
+    <Button variant="primary" icon="lucide:plus" onclick={() => edit(null, null)}>{t('settings.group.new')}</Button>
   {/snippet}
 
   {#snippet children(shown)}
@@ -116,8 +118,8 @@
         <li
           role="treeitem"
           aria-level={node.depth + 1}
+          aria-selected={false}
           aria-expanded={node.children.length ? !group.is_collapsed : undefined}
-          aria-selected={editing?.group?.id === group.id}
           class="group/row grid h-10 grid-cols-[1rem_1rem_1rem_minmax(0,1fr)_auto] items-center gap-2 border-b border-line last:border-b-0 {dropTarget?.id === group.id ? (dropTarget.where === 'inside' ? 'bg-accent-soft' : 'shadow-[inset_0_2px_0_var(--accent)]') : ''}"
           style:padding-left="{node.depth}rem"
           draggable="true"
@@ -153,12 +155,12 @@
             {/if}
           </div>
           <div class="flex items-center gap-0.5 opacity-0 group-hover/row:opacity-100 focus-within:opacity-100">
-            <IconButton size="sm" icon="lucide:plus" label={t('settings.groups.newInside')} onclick={() => (editing = { group: null, parentId: group.id })} />
+            <IconButton size="sm" icon="lucide:plus" label={t('settings.groups.newInside')} onclick={() => edit(null, group.id)} />
             <IconButton size="sm" icon="lucide:chevron-left" label={t('settings.groups.moveOut')} disabled={!group.parent_id} onclick={() => outdent(group)} />
             <IconButton size="sm" icon="lucide:chevron-right" label={t('settings.groups.moveInto')} onclick={() => indent(group)} />
             <IconButton size="sm" icon="lucide:chevron-up" label={t('settings.moveUp')} onclick={() => move(group, -1)} />
             <IconButton size="sm" icon="lucide:chevron-down" label={t('settings.moveDown')} onclick={() => move(group, 1)} />
-            <IconButton size="sm" icon="lucide:pencil" label={t('common.edit')} onclick={() => (editing = { group, parentId: group.parent_id })} />
+            <IconButton size="sm" icon="lucide:pencil" label={t('common.edit')} onclick={() => edit(group, group.parent_id)} />
             <IconButton size="sm" icon="lucide:x" label={t('common.remove')} tone="danger" onclick={() => remove(group)} />
           </div>
         </li>
@@ -184,10 +186,3 @@
   </ul>
   {/snippet}
 </Section>
-
-{#if editing}
-  {@const context = editing}
-  {#key context}
-    <GroupEditor subject={{ scope: 'conversation', group: context.group }} parentId={context.parentId} onsaved={() => (editing = null)} oncancel={() => (editing = null)} onnewgroup={(parentId) => (editing = { group: null, parentId })} ondeleted={() => (editing = null)} />
-  {/key}
-{/if}

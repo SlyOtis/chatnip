@@ -21,7 +21,7 @@
   import Globe from '$lib/components/stats/Globe.svelte'
   import Rankings from '$lib/components/stats/Rankings.svelte'
   import GroupStats from '$lib/components/stats/GroupStats.svelte'
-  import SenderSheet from '$lib/components/stats/SenderSheet.svelte'
+  import { openDialog } from '$lib/dialog'
   import {
     BACKLOG_AGES,
     backlog,
@@ -68,7 +68,9 @@
   let right = $state<string | null>(null)
   let leftStats = $state<Stats | null>(null)
   let rightStats = $state<Stats | null>(null)
-  let sender = $state<string | null>(null)
+  function openSender(id: string) {
+    openDialog('stats-sender', { person_id: id, range }, { width: 832, height: 640, label: personStat(id)?.name ?? t('stats.sender.fallback') })
+  }
 
   async function fetch(r: Range, filters: Parameters<typeof rangeInput>[1] = {}): Promise<{ stats: Stats; synthetic: boolean }> {
     try {
@@ -329,11 +331,11 @@
         </div>
 
         <div data-testid="stats-panel" data-key="rankings" class="full min-w-0">
-          <Rankings rankings={stats.rankings ?? []} onpick={(id) => (sender = id)} />
+          <Rankings rankings={stats.rankings ?? []} onpick={openSender} />
         </div>
 
         <div data-testid="stats-panel" data-key="groups" class="full min-w-0">
-          <GroupStats groups={stats.groups ?? []} onpick={(id) => (sender = id)} />
+          <GroupStats groups={stats.groups ?? []} onpick={openSender} />
         </div>
 
         <div data-testid="stats-panel" data-key="globe" class="full min-w-0">
@@ -347,9 +349,6 @@
       </div>
     {/if}
   </div>
-  {#if sender && stats}
-    <SenderSheet personId={sender} person={personStat(sender)} rankings={stats.rankings ?? []} {range} onclose={() => (sender = null)} />
-  {/if}
 </div>
 
 <style>

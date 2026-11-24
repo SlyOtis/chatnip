@@ -18,6 +18,7 @@ export default {
   'common.disconnect': 'Disconnect',
   'common.dismiss': 'Dismiss',
   'common.done': 'Done',
+  'common.complete': 'Complete',
   'common.edit': 'Edit',
   'common.error': 'Error',
   'common.hide': 'Hide',

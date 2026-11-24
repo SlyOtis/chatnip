@@ -9,15 +9,19 @@
     event: CalendarEvent
     compact: boolean
     part?: 'single' | 'first' | 'middle' | 'last'
+    selected?: boolean
+    conflict?: boolean
     onclick: () => void
+    onpointerdown?: (e: PointerEvent) => void
   }
 
-  let { event, compact, part = 'single', onclick }: Props = $props()
+  let { event, compact, part = 'single', selected = false, conflict = false, onclick, onpointerdown }: Props = $props()
 
   const proposed = $derived(event.status === 'proposed')
   const colour = $derived(eventColour(event) ?? 'var(--accent)')
   const marks = $derived(sourceMarks(event.sources))
   const online = $derived(!!joinUrl(event))
+  const repeats = $derived(!!event.recurrence || !!event.series_id)
   const fill = $derived(`linear-gradient(135deg, color-mix(in srgb, ${colour} 78%, var(--paper-3)), color-mix(in srgb, ${colour} 46%, var(--paper-2)))`)
 
   function formatTime(iso: string): string {
@@ -36,18 +40,23 @@
   data-id={event.id}
   data-status={event.status}
   data-compact={compact ? '1' : undefined}
-  class="bar part-{part} {proposed ? 'is-proposed' : ''}"
+  data-conflict={conflict ? '1' : undefined}
+  data-selected={selected ? '1' : undefined}
+  class="bar part-{part} {proposed ? 'is-proposed' : ''} {selected ? 'is-selected' : ''}"
   style:--bar-colour={colour}
-  title={event.title}
+  title={conflict ? `${event.title} · ${t('calendar.grid.conflict')}` : event.title}
   onclick={pick}
+  onpointerdown={onpointerdown}
 >
   {#if !proposed}<span class="bar-fill" style:background={fill} aria-hidden="true"></span>{/if}
   <span class="bar-content">
     {#if compact}
-      <span class="bar-compact">{#if !event.all_day}<span class="bar-time">{formatTime(event.starts_at)}</span>{/if}{event.title}</span>
+      <span class="bar-compact">{#if !event.all_day}<span class="bar-time">{formatTime(event.starts_at)}</span>{/if}{event.title}{#if repeats}<Icon icon="lucide:repeat" class="bar-glyph" />{/if}{#if conflict}<Icon icon="lucide:triangle-alert" class="bar-glyph bar-warn" />{/if}</span>
     {:else}
       <span class="bar-primary">
         <span class="bar-title">{event.title}</span>
+        {#if conflict}<Icon icon="lucide:triangle-alert" class="bar-glyph bar-warn" />{/if}
+        {#if repeats}<Icon icon="lucide:repeat" class="bar-glyph" />{/if}
         {#if online}<Icon icon="lucide:video" class="bar-glyph" />{/if}
         <ProviderIcon providers={marks} size="xs" max={3} />
       </span>
@@ -85,7 +94,8 @@
     filter: brightness(1.06);
     box-shadow: 0 1px 4px rgb(0 0 0 / 0.18);
   }
-  .bar:focus-visible {
+  .bar:focus-visible,
+  .bar.is-selected {
     outline: 2px solid var(--accent);
     outline-offset: 1px;
   }
@@ -100,11 +110,21 @@
     border-top-left-radius: 0;
     border-top-right-radius: 0;
   }
+  .bar[data-compact].part-first {
+    border-radius: 0.375rem 0 0 0.375rem;
+  }
+  .bar[data-compact].part-last {
+    border-radius: 0 0.375rem 0.375rem 0;
+  }
   .bar.is-proposed {
     background: transparent;
     outline: 1px dashed var(--line-strong);
     outline-offset: -1px;
     color: var(--ink-2);
+  }
+  .bar.is-proposed.is-selected {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
   }
   .bar-fill {
     position: absolute;
@@ -179,6 +199,9 @@
   .bar :global(.bar-glyph) {
     flex: 0 0 auto;
     font-size: 0.75rem;
+  }
+  .bar :global(.bar-warn) {
+    color: var(--signal);
   }
   @container (max-height: 2.6rem) {
     .bar-secondary {

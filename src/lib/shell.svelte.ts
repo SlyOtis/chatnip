@@ -16,6 +16,7 @@ export interface ShellSlot {
 }
 
 export const shellPanel = writable<ShellSlot | null>(null)
+export const pagePanel = writable<(() => void) | null>(null)
 
 export function holdSlot(store: Writable<ShellSlot | null>, read: () => ShellSlot | null) {
   let key: string | null = null

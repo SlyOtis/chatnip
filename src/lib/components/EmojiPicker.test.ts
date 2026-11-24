@@ -3,15 +3,18 @@ import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/sv
 import { invoke } from '@tauri-apps/api/core'
 import EmojiPicker from './EmojiPicker.svelte'
 import { putWorkspaceEmoji } from '$lib/emoji'
-import type { WorkspaceEmoji } from '$lib/tauri/types'
+import type { ContentItem, WorkspaceEmoji } from '$lib/tauri/types'
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }))
+
+type Picked = { emoji: string } | { item: ContentItem }
 
 function emoji(provider_id: string, provider_name: string, name: string): WorkspaceEmoji {
   return { provider_id, provider_name, provider_type: 'slack', name, alias_for: null, url: `https://emoji.slack-edge.com/${provider_id}/${name}.png`, file_path: null, mime_type: 'image/png', updated_at: '2026-10-15T10:00:00Z' }
 }
 
 const WORKSPACES = [emoji('slack-a', 'Northwind', 'party_parrot'), emoji('slack-a', 'Northwind', 'shipit'), emoji('slack-b', 'Sundial', 'sundial_logo')]
+const inDialog = new Map<string, unknown>([['dialog', true]])
 
 beforeEach(() => {
   const store = new Map<string, string>()
@@ -37,7 +40,7 @@ function category(key: string): HTMLElement | null {
 describe('EmojiPicker', () => {
   it('groups custom emoji per connected workspace next to the standard groups', async () => {
     putWorkspaceEmoji(WORKSPACES)
-    render(EmojiPicker, { onselect: () => {}, onclose: () => {} })
+    render(EmojiPicker, { props: { onclose: () => {} }, context: inDialog })
     await waitFor(() => expect(category('workspace-slack-a')).not.toBeNull())
     expect(category('smileys-emotion')).not.toBeNull()
     expect(category('component')).toBeNull()
@@ -49,16 +52,16 @@ describe('EmojiPicker', () => {
 
   it('shows only the message workspace when reacting', async () => {
     putWorkspaceEmoji(WORKSPACES)
-    render(EmojiPicker, { onselect: () => {}, onclose: () => {}, providerId: 'slack-b' })
+    render(EmojiPicker, { props: { onclose: () => {}, providerId: 'slack-b' }, context: inDialog })
     await waitFor(() => expect(category('workspace-slack-b')).not.toBeNull())
     expect(category('workspace-slack-a')).toBeNull()
   })
 
-  it('emits canonical shortcodes, with the stored skin tone, from search and groups', async () => {
+  it('answers canonical shortcodes, with the stored skin tone, from search and groups', async () => {
     localStorage.setItem('chatnip_skin_tone', '3')
     putWorkspaceEmoji(WORKSPACES)
     const picked: string[] = []
-    render(EmojiPicker, { onselect: (code: string) => picked.push(code), onclose: () => {} })
+    render(EmojiPicker, { props: { onresult: (result: Picked) => 'emoji' in result && picked.push(result.emoji), onclose: () => {} }, context: inDialog })
     expect(screen.getByRole('button', { name: 'Skin tone' }).textContent).toBe('👋🏽')
     await waitFor(() => expect(category('people-body')).not.toBeNull())
     const wave = [...category('people-body')!.querySelectorAll('button')].find((b) => b.getAttribute('title') === ':wave:')!

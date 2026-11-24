@@ -1,7 +1,7 @@
 use crate::providers::traits::RemoteCalendar;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
-use sqlx::{Pool, Row, Sqlite};
+use sqlx::{Pool, Row, Sqlite, SqliteConnection};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -40,7 +40,7 @@ impl Calendar {
         }
     }
 
-    pub async fn put_remote(pool: &Pool<Sqlite>, profile_id: &str, provider_id: &str, remote: &RemoteCalendar) -> Result<Calendar, String> {
+    pub async fn put_remote(conn: &mut SqliteConnection, profile_id: &str, provider_id: &str, remote: &RemoteCalendar) -> Result<Calendar, String> {
         let now = Utc::now().to_rfc3339();
         sqlx::query(
             "INSERT INTO calendar (id, profile_id, provider_id, external_id, name, colour, is_primary, can_write, enabled, created_at, updated_at)
@@ -56,13 +56,13 @@ impl Calendar {
         .bind(remote.is_primary)
         .bind(remote.can_write)
         .bind(&now)
-        .execute(pool)
+        .execute(&mut *conn)
         .await
         .map_err(|e| format!("Failed to save calendar {}: {}", remote.name, e))?;
         let row = sqlx::query(&format!("{} WHERE c.provider_id = ?1 AND c.external_id = ?2", SELECT))
             .bind(provider_id)
             .bind(&remote.external_id)
-            .fetch_one(pool)
+            .fetch_one(&mut *conn)
             .await
             .map_err(|e| format!("Failed to load calendar {}: {}", remote.name, e))?;
         Ok(Calendar::from_row(row))
@@ -98,10 +98,10 @@ impl Calendar {
         Calendar::get(pool, id).await
     }
 
-    pub async fn prune(pool: &Pool<Sqlite>, provider_id: &str, keep: &[String]) -> Result<usize, String> {
+    pub async fn prune(conn: &mut SqliteConnection, provider_id: &str, keep: &[String]) -> Result<usize, String> {
         let rows = sqlx::query("SELECT id, external_id FROM calendar WHERE provider_id = ?1")
             .bind(provider_id)
-            .fetch_all(pool)
+            .fetch_all(&mut *conn)
             .await
             .map_err(|e| format!("Failed to list calendars: {}", e))?;
         let mut removed = 0;
@@ -111,8 +111,8 @@ impl Calendar {
                 continue;
             }
             let id: String = row.get("id");
-            sqlx::query("DELETE FROM event WHERE calendar_id = ?1").bind(&id).execute(pool).await.map_err(|e| format!("Failed to drop events: {}", e))?;
-            sqlx::query("DELETE FROM calendar WHERE id = ?1").bind(&id).execute(pool).await.map_err(|e| format!("Failed to drop calendar: {}", e))?;
+            sqlx::query("DELETE FROM event WHERE calendar_id = ?1").bind(&id).execute(&mut *conn).await.map_err(|e| format!("Failed to drop events: {}", e))?;
+            sqlx::query("DELETE FROM calendar WHERE id = ?1").bind(&id).execute(&mut *conn).await.map_err(|e| format!("Failed to drop calendar: {}", e))?;
             removed += 1;
         }
         Ok(removed)
@@ -133,15 +133,15 @@ mod tests {
         let pool = test_pool().await;
         let profile = test_profile(&pool).await;
         let provider = test_provider(&pool, &profile, "microsoft").await;
-        let first = Calendar::put_remote(&pool, &profile, &provider, &remote("a", "Work")).await.unwrap();
+        let first = Calendar::put_remote(&mut *pool.acquire().await.unwrap(), &profile, &provider, &remote("a", "Work")).await.unwrap();
         assert_eq!(first.provider_type, "microsoft");
         Calendar::put_enabled(&pool, &first.id, false).await.unwrap();
-        let again = Calendar::put_remote(&pool, &profile, &provider, &remote("a", "Work renamed")).await.unwrap();
+        let again = Calendar::put_remote(&mut *pool.acquire().await.unwrap(), &profile, &provider, &remote("a", "Work renamed")).await.unwrap();
         assert_eq!(again.id, first.id);
         assert_eq!(again.name, "Work renamed");
         assert!(!again.enabled);
-        Calendar::put_remote(&pool, &profile, &provider, &remote("b", "Other")).await.unwrap();
-        assert_eq!(Calendar::prune(&pool, &provider, &["a".to_string()]).await.unwrap(), 1);
+        Calendar::put_remote(&mut *pool.acquire().await.unwrap(), &profile, &provider, &remote("b", "Other")).await.unwrap();
+        assert_eq!(Calendar::prune(&mut *pool.acquire().await.unwrap(), &provider, &["a".to_string()]).await.unwrap(), 1);
         assert_eq!(Calendar::for_profile(&pool, &profile).await.unwrap().len(), 1);
     }
 }

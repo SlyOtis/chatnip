@@ -7,7 +7,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 }))
 
 import type { GifResult } from '$lib/tauri/types'
-import { addFiles, addContent, removeAttachment, readFileAsBase64, toOutgoing, pushRecent, loadRecent, saveRecent, sortLibrary, filterLibrary, parseTags, contentSrc, favouriteItems, gifSrc, appendResults, favouriteInput, savedUrls, attachmentInput, mostUsed, recentlyUsed, tagSuggestions, toggleWord, isVideo, isTemplate, isVisual, contentSections, placementIndex, sourceLink, composerVariables, nestValues, firstName, templateFromMessage, quickReactions, noteReaction, DEFAULT_REACTIONS } from './media'
+import { attachmentSrc, addFiles, addContent, removeAttachment, readFileAsBase64, toOutgoing, pushRecent, loadRecent, saveRecent, sortLibrary, filterLibrary, parseTags, contentSrc, favouriteItems, gifSrc, appendResults, favouriteInput, savedUrls, attachmentInput, mostUsed, recentlyUsed, tagSuggestions, toggleWord, isVideo, isTemplate, isVisual, contentSections, placementIndex, sourceLink, composerVariables, nestValues, firstName, templateFromMessage, quickReactions, noteReaction, DEFAULT_REACTIONS } from './media'
 
 function item(overrides: Partial<ContentItem> = {}): ContentItem {
   return {
@@ -331,5 +331,21 @@ describe('reaction ordering', () => {
     const once = noteReaction([], '🎉', '2026-10-14T10:00:00Z')
     expect(once).toEqual([use(':tada:', 1, '2026-10-14T10:00:00Z')])
     expect(noteReaction(once, ':tada:', '2026-10-14T11:00:00Z')).toEqual([use(':tada:', 2, '2026-10-14T11:00:00Z')])
+  })
+})
+
+describe('attachment sources', () => {
+  it('loads a message attachment through the app so the account signs the request', () => {
+    const graph = 'https://graph.microsoft.com/v1.0/chats/19:a@thread.v2/messages/1/hostedContents/aWQ=/$value'
+    expect(attachmentSrc('m/1', { id: 'hosted:aWQ=', url: graph })).toBe('asset://localhost/attachment/m%2F1/hosted%3AaWQ%3D')
+  })
+
+  it('keeps a source the window can read on its own', () => {
+    expect(attachmentSrc('m1', { id: 'a', url: 'data:image/png;base64,AA==' })).toBe('data:image/png;base64,AA==')
+    expect(attachmentSrc('m1', { id: 'a', url: 'asset://localhost/x.png' })).toBe('asset://localhost/x.png')
+  })
+
+  it('falls back to the attachment id when there is no message', () => {
+    expect(attachmentSrc(null, { id: 'a1', url: null })).toBe('asset://localhost/a1')
   })
 })

@@ -2,13 +2,18 @@
   import { conversationHref } from '$lib/tauri/conversations'
   import { goto } from '$app/navigation'
   import { onMount } from 'svelte'
-  import { modalsClose } from '$lib/modals'
   import { api, conversationsStore, providersStore, usersStore } from '$lib/tauri'
   import type { JoinableConversation } from '$lib/tauri/types'
   import { providerIcon } from '$lib/providerIcons'
   import { Button, Kbd, MenuItem, Segmented, Sheet, Switch } from '$lib/components/ui'
   import { t } from '$lib/i18n.svelte'
   import { renderEmojiText } from '$lib/emoji'
+
+  interface Props {
+    onclose: () => void
+  }
+
+  let { onclose }: Props = $props()
 
   let searchQuery = $state('')
   let activeTab = $state<string>('all')
@@ -48,7 +53,6 @@
   })
 
   function openChannel(id: string) {
-    modalsClose()
     api.putCurrentConversation(id)
     goto(conversationHref(id))
   }
@@ -103,7 +107,7 @@
   }
 </script>
 
-<Sheet testid="channel-browser" label={t('modals.channels.title')} width="38rem" onclose={modalsClose}>
+<Sheet testid="channel-browser" label={t('modals.channels.title')} width="38rem" onclose={onclose}>
   {#if creating}
     <form class="flex flex-col gap-3 px-5 py-4" data-testid="channel-create" onsubmit={(e) => { e.preventDefault(); create() }}>
       <h2 class="text-[15px] font-semibold tracking-tight text-ink">{t('modals.channels.create')}</h2>

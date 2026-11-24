@@ -287,7 +287,7 @@ fn slack_person(id: &str) -> usize {
     }
 }
 
-const MARKDOWN_SAMPLE: &str = "**Agenda** for _fredag_, ~torsdag~ :tada:\n> Husk å oppdatere `Cargo.lock` først\n- gå gjennom PR #42\n- bestem leverandør\n1. demo\n2. retro\n```rust\nfn main() {\n    println!(\"hei\");\n}\n```\nNotater: https://northwind.example/agenda @Eva";
+const MARKDOWN_SAMPLE: &str = "**Agenda** for _fredag_, ~torsdag~ :tada:\n> Husk å oppdatere `Cargo.lock` først\n- gå gjennom PR #42\n- bestem leverandør\n1. demo\n2. retro\n```rust\nfn main() {\n    log::info!(\"hei\");\n}\n```\nNotater: https://northwind.example/agenda @Eva";
 
 fn mail_origin(index: usize, at: DateTime<Utc>, sender: &str) -> (String, MessageOrigin) {
     let (city, country, lat, lon, ip) = CITIES[index % CITIES.len()];
@@ -487,6 +487,9 @@ impl MockProvider {
             online_meeting_url: online.then(|| self.meeting_url(id)),
             cancelled: false,
             updated_at: day,
+            recurrence: None,
+            series_external_id: None,
+            colour: None,
         };
         let all_day = |id: &str, title: &str, days: i64, length: i64| RemoteEvent { all_day: true, ends_at: day + Duration::days(days + length), response_status: None, organizer: None, ..event(id, None, title, day + Duration::days(days), 0, Vec::new(), "", false, "") };
         let signing = |id: &str| event(id, Some("040000008200E00074C5B7101A82E008-signering-2027"), "Signering: plattformdrift 2027", at(2, 13, 0), 60, who(&[7, 8]), CAST[7].0, true, "Teams");
@@ -498,7 +501,7 @@ impl MockProvider {
                     signing("signing"),
                     lunch("lunch"),
                     event("sprint", Some("sprintdemo-northwind"), "Sprintdemo", at(3, 14, 0), 45, who(&[1, 2, 3, 4]), CAST[2].0, true, ""),
-                    event("one-on-one", None, "1:1 Nora", at(0, 15, 0), 30, who(&[1]), &me, true, ""),
+                    RemoteEvent { recurrence: Some("FREQ=WEEKLY".to_string()), series_external_id: Some(format!("mock-{}-ev-one-on-one-series", key)), ..event("one-on-one", None, "1:1 Nora", at(0, 15, 0), 30, who(&[1]), &me, true, "") },
                     event("review", None, "Designgjennomgang", at(-2, 10, 0), 60, who(&[0, 11]), CAST[0].0, true, ""),
                 ];
                 let mut cancelled = event("cancelled", None, "Avlyst: arkitekturmøte", at(4, 9, 0), 60, who(&[1]), CAST[1].0, true, "");
@@ -512,7 +515,7 @@ impl MockProvider {
             (MockKind::Outlook, id) if id.ends_with("-holidays") => vec![all_day("autumn", "Høstferie", 7, 5)],
             (MockKind::Teams, id) if id == primary => {
                 let mut events = vec![signing("signing")];
-                events.extend((0..5).map(|d| event(&format!("standup-{}", d), Some(&format!("standup-kunde-{}", d)), "Standup Kunde AS", at(d, 9, 15), 15, who(&[8, 9]), CAST[8].0, true, "")));
+                events.extend((0..5).map(|d| RemoteEvent { recurrence: Some("FREQ=DAILY;COUNT=5".to_string()), series_external_id: Some(format!("mock-{}-ev-standup", key)), ..event(&format!("standup-{}", d), Some(&format!("standup-kunde-{}", d)), "Standup Kunde AS", at(d, 9, 15), 15, who(&[8, 9]), CAST[8].0, true, "") }));
                 events
             }
             (MockKind::Gmail, id) if id == primary => {
@@ -1490,15 +1493,27 @@ impl ProviderTrait for MockProvider {
         Server::open(self, auth).await?.get_calendars().await
     }
 
-    async fn get_calendar_events(&self, auth: &ProviderAuth, calendar_external_id: &str, from: DateTime<Utc>, to: DateTime<Utc>) -> Result<Vec<RemoteEvent>, String> {
-        Server::open(self, auth).await?.get_events(calendar_external_id, from, to).await
+    async fn get_calendar_events(&self, auth: &ProviderAuth, calendar_external_id: &str, from: DateTime<Utc>, to: DateTime<Utc>, _cursor: Option<&str>) -> Result<(Vec<RemoteEvent>, Option<String>), String> {
+        Ok((Server::open(self, auth).await?.get_events(calendar_external_id, from, to).await?, None))
+    }
+
+    async fn put_calendar_event(&self, auth: &ProviderAuth, calendar_external_id: &str, event_external_id: &str, event: &NewRemoteEvent, scope: &str) -> Result<RemoteEvent, String> {
+        Server::open(self, auth).await?.put_remote_event(calendar_external_id, event_external_id, event, scope).await
+    }
+
+    async fn delete_calendar_event(&self, auth: &ProviderAuth, _calendar_external_id: &str, event_external_id: &str, scope: &str) -> Result<(), String> {
+        Server::open(self, auth).await?.delete_event(event_external_id, scope).await
+    }
+
+    async fn get_free_busy(&self, auth: &ProviderAuth, emails: &[String], from: DateTime<Utc>, to: DateTime<Utc>) -> Result<Vec<crate::providers::traits::RemoteFreeBusy>, String> {
+        Server::open(self, auth).await?.free_busy(emails, from, to).await
     }
 
     async fn post_calendar_event(&self, auth: &ProviderAuth, calendar_external_id: &str, event: &NewRemoteEvent) -> Result<RemoteEvent, String> {
         Server::open(self, auth).await?.post_event(calendar_external_id, event).await
     }
 
-    async fn put_calendar_response(&self, auth: &ProviderAuth, _calendar_external_id: &str, event_external_id: &str, response: &str) -> Result<RemoteEvent, String> {
+    async fn put_calendar_response(&self, auth: &ProviderAuth, _calendar_external_id: &str, event_external_id: &str, response: &str, _comment: Option<&str>, _proposed: Option<(DateTime<Utc>, DateTime<Utc>)>) -> Result<RemoteEvent, String> {
         Server::open(self, auth).await?.put_response(event_external_id, response).await
     }
 
@@ -2101,11 +2116,11 @@ mod tests {
         crate::services::calendar_service::sync_provider_calendars(&pool, &provider, std::sync::Arc::new(MockProvider::new(MockKind::Outlook, pool.clone())), &auth).await.unwrap();
         let (event_id, status): (String, Option<String>) = sqlx::query_as("SELECT id, response_status FROM event WHERE title = 'Arkitekturgjennomgang Tidewater'").fetch_one(&pool).await.unwrap();
         assert_eq!(status.as_deref(), Some("notResponded"));
-        assert!(crate::services::calendar_service::put_response(&pool, &event_id, "maybe").await.is_err());
-        let answered = crate::services::calendar_service::put_response(&pool, &event_id, "accepted").await.unwrap();
+        assert!(crate::services::calendar_service::put_response(&pool, &event_id, "maybe", None, None).await.is_err());
+        let answered = crate::services::calendar_service::put_response(&pool, &event_id, "accepted", None, None).await.unwrap();
         assert_eq!(answered.response_status.as_deref(), Some("accepted"));
         let own: String = sqlx::query_scalar("SELECT id FROM event WHERE title = '1:1 Nora'").fetch_one(&pool).await.unwrap();
-        assert!(crate::services::calendar_service::put_response(&pool, &own, "accepted").await.unwrap_err().contains("organise"));
+        assert!(crate::services::calendar_service::put_response(&pool, &own, "accepted", None, None).await.unwrap_err().contains("organise"));
         let server = Server::open(&mock, &auth).await.unwrap();
         let later = Utc::now() + Duration::seconds(3);
         assert!(server::due(&pool, &server.account, later).await.unwrap());

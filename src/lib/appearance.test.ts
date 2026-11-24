@@ -127,15 +127,15 @@ describe('presets and css', () => {
 })
 
 describe('scopePresentation', () => {
-  it('tints only when the scope changes tint, theme or background', async () => {
+  it('keeps a chat on solid paper whatever surface it once stored', async () => {
     const { scopePresentation } = await import('./appearance')
     expect(scopePresentation(DEFAULT_APPEARANCE, { accent: '#2f6fdb' }, 'day').tinted).toBe(false)
     const dark = scopePresentation(DEFAULT_APPEARANCE, { theme: 'dark' }, 'day')
     expect(dark.tinted).toBe(true)
     expect(dark.tint).toBe('dark')
     const art = scopePresentation(DEFAULT_APPEARANCE, { background: { kind: 'art', value: 'orbs' }, surface: 'glass' }, 'night')
-    expect(art.backdrop).toContain('radial-gradient')
-    expect(art.glass).toBe(true)
+    expect(art.backdrop).toBeNull()
+    expect(art.glass).toBe(false)
     expect(art.tint).toBe('dark')
     const solid = scopePresentation(DEFAULT_APPEARANCE, { background: { kind: 'art', value: 'orbs' } }, 'night')
     expect(solid.backdrop).toBeNull()

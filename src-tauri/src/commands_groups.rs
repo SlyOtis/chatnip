@@ -2,12 +2,12 @@ use crate::models::group::{Group, GroupItemsInput, GroupQuery, PostGroupInput, P
 use crate::models::chat::{self, AttachmentOpenInput, Chat, ChatActionInput, ChatItem, GridItem, ChatNodeSpec, ChatPage, ChatRoutesInput, PostChatInput, PostChatMessageInput, PutChatInput};
 use crate::services::{attachment_service, chat_service, group_service};
 use crate::ChatnipService;
-use tauri::{AppHandle, Emitter, State, Window};
+use tauri::{AppHandle, Emitter, Manager, State, Window};
 
 async fn emit_groups(service: &ChatnipService, window: &Window) -> Result<Vec<Group>, String> {
     let profile = crate::models::Profile::get_active_id(service.db()).await?;
     let groups = group_service::all(service.db(), &profile).await?;
-    window.emit("groups-updated", &groups).map_err(|e| format!("Failed to emit groups: {}", e))?;
+    window.app_handle().emit("groups-updated", &groups).map_err(|e| format!("Failed to emit groups: {}", e))?;
     Ok(groups)
 }
 
@@ -69,7 +69,7 @@ pub async fn get_read_conversation_ids(service: State<'_, ChatnipService>) -> Re
 async fn emit_chats(window: &Window) -> Result<(), String> {
     use tauri::Manager;
     let conversations = crate::commands::get_conversations(window.state::<ChatnipService>()).await?;
-    window.emit("conversations-updated", &conversations).map_err(|e| format!("Failed to emit conversations: {}", e))?;
+    window.app_handle().emit("conversations-updated", &conversations).map_err(|e| format!("Failed to emit conversations: {}", e))?;
     Ok(())
 }
 
@@ -82,7 +82,7 @@ fn spawn_backfill(app: AppHandle, conversation_id: String) {
             Err(e) => Err(e),
         };
         if let Err(e) = outcome {
-            eprintln!("The chat {} was not filled: {}", conversation_id, e);
+            log::warn!("The chat {} was not filled: {}", conversation_id, e);
         }
     });
 }
@@ -112,7 +112,7 @@ pub async fn put_chat(service: State<'_, ChatnipService>, window: Window, input:
     let profile = crate::models::Profile::get_active_id(service.db()).await?;
     let chat = Chat::put(service.db(), &profile, &input).await?;
     emit_chats(&window).await?;
-    window.emit("chat-items-updated", &chat.conversation_id).ok();
+    window.app_handle().emit("chat-items-updated", &chat.conversation_id).ok();
     Ok(chat)
 }
 

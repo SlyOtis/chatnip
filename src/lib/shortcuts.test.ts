@@ -26,4 +26,11 @@ describe('shortcut sequences', () => {
     expect(formatShortcutKeys(shortcut)).toEqual(['G', 'I'])
     expect(comboKeys('mod+shift+a')).toEqual(['⌘', '⇧', 'A'])
   })
+
+  it('shows arrow, return and escape as their signs', () => {
+    expect(comboKeys('alt+ArrowDown')).toEqual(['⌥', '↓'])
+    expect(comboKeys('shift+alt+ArrowUp')).toEqual(['⇧', '⌥', '↑'])
+    expect(comboKeys('Escape')).toEqual(['esc'])
+    expect(comboKeys('mod+Enter')).toEqual(['⌘', '↵'])
+  })
 })

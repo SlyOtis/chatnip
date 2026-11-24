@@ -18,18 +18,14 @@
 <script lang="ts">
   import Icon from '@iconify/svelte';
   import { onMount } from 'svelte';
-  import { api, providersStore, connectionStore, connectionReset, connectionWaiting, connectionFailed } from '$lib/tauri';
-  import type { MockMode, MockServerState, Provider } from '$lib/tauri/types';
+  import { api, providersStore, mockModeStore, loadMockMode, connectionStore, connectionReset, connectionWaiting, connectionFailed } from '$lib/tauri';
+  import type { MockServerState, Provider } from '$lib/tauri/types';
   import { accountHealth } from '$lib/accounts';
   import { providerIcon, providerLabel } from '$lib/providerIcons';
   import AssetIcon from '$lib/components/shared/AssetIcon.svelte';
   import { Button, IconButton, Row, Section, Select, Switch } from '$lib/components/ui';
-  import ConnectMicrosoft from '../../../routes/setup/providers/microsoft/ConnectMicrosoft.svelte';
-  import ConnectGoogle from '../../../routes/setup/providers/google/ConnectGoogle.svelte';
-  import ConnectSlack from '../../../routes/setup/providers/slack/ConnectSlack.svelte';
-  import ConnectImap from '../../../routes/setup/providers/imap/ConnectImap.svelte';
+  import { openDialog } from '$lib/dialog';
   import AppRegistrations from './AppRegistrations.svelte';
-  import AutoReply from './AutoReply.svelte';
   import { formatDate, t } from '$lib/i18n.svelte';
   import type { SettingField } from '$lib/settings';
   import SettingFields from './SettingFields.svelte';
@@ -41,15 +37,17 @@
   let { showCredentials = true }: Props = $props();
 
   const providers = $derived($providersStore.data ?? []);
-  const replying = $derived(providers.filter((p) => p.is_connected && p.capabilities.supports_auto_reply));
   const connection = $derived($connectionStore);
 
   let settings = $state<Record<string, string>>({});
   let busy = $state<Record<string, boolean>>({});
   let failure = $state<string | null>(null);
   let mockBusy = $state<string | null>(null);
+  function addAccount() {
+    openDialog('add-account', {}, { width: 544, height: 560, label: t('settings.connections.addAccount') });
+  }
 
-  let mockMode = $state<MockMode | null>(null);
+  const mockMode = $derived($mockModeStore);
   const mockProviders = $derived(providers.filter((p) => p.provider_type === 'mock'));
   const mockStates: Record<MockServerState, MessageKey> = {
     ok: 'settings.connections.mockState.ok',
@@ -67,7 +65,7 @@
   async function putMockState(provider: Provider, state: string) {
     busy[provider.id] = true;
     try {
-      mockMode = await api.putMockState(provider.id, state as MockServerState);
+      mockModeStore.set(await api.putMockState(provider.id, state as MockServerState));
       failure = null;
     } catch (error) {
       failure = String(error);
@@ -80,7 +78,7 @@
   $effect(() => {
     settings['mock.enabled'];
     mockProviders.length;
-    api.getMockMode().then((mode) => (mockMode = mode)).catch(() => {});
+    loadMockMode();
   });
 
   async function toggleMock() {
@@ -220,6 +218,9 @@
   {/if}
 
   <Section id="accounts.connections" title={t('settings.tab.connections')} description={t('settings.connections.description')} total={providers.length}>
+    {#snippet actions()}
+      <Button size="sm" variant="secondary" icon="lucide:plus" testid="add-account-open" onclick={addAccount}>{t('settings.connections.addAccount')}</Button>
+    {/snippet}
     {#snippet children(shown)}
     {#if providers.length === 0}
       <p class="py-6 text-[13px] text-ink-3">{t('settings.connections.empty')}</p>
@@ -238,8 +239,8 @@
             </span>
             <div class="flex min-w-0 items-baseline gap-2">
               <span class="truncate text-[14px] font-medium text-ink">{provider.name}</span>
-              {#if providerLabel(provider) !== provider.name || provider.namespace}
-                <span class="truncate text-[13px] text-ink-3">{providerLabel(provider) !== provider.name ? providerLabel(provider) : ''}{#if provider.namespace}{providerLabel(provider) !== provider.name ? ' · ' : ''}{provider.namespace}{/if}</span>
+              {#if providerLabel(provider) !== provider.name}
+                <span class="truncate text-[13px] text-ink-3">{providerLabel(provider)}</span>
               {/if}
               <span class="shrink-0 font-mono text-[11px] text-ink-3">{provider.is_connected ? relative(provider.last_sync_at) : t('settings.connections.disconnected')}</span>
               {#if needsConsent(provider)}
@@ -260,28 +261,15 @@
         {/each}
       </ul>
     {/if}
-    <div class="mt-4 border-t border-line pt-4">
-      <p class="pb-1 text-[12.5px] text-ink-3">{t('settings.connections.addDescription')}</p>
-      <ConnectMicrosoft />
-      <ConnectGoogle />
-      <ConnectSlack />
-      <ConnectImap />
-    </div>
     {/snippet}
   </Section>
 
-  {#if replying.length}
-    <Section id="accounts.auto-replies" title={t('settings.autoReply.title')} description={t('settings.autoReply.description')}>
-      {#each replying as provider (provider.id)}
-        <AutoReply {provider} />
-      {/each}
-    </Section>
-  {/if}
 
+  {#if mockMode && mockEnabled}
   <Section id="accounts.test-clients" title={t('settings.connections.testClients')} description={t('settings.connections.testClientsDescription')}>
     {#snippet actions()}
-      {#if mockMode?.forced != null}
-        <span class="inline-flex items-center gap-1.5 font-mono text-[11.5px] text-ink-3"><Icon icon="lucide:lock" class="text-[12px]" />{t('settings.connections.forced', { value: `CHATNIP_USE_DEBUG=${mockMode.forced ? 'true' : 'false'}` })}</span>
+      {#if mockMode.forced != null}
+        <span class="inline-flex items-center gap-1.5 font-mono text-[11.5px] text-ink-3"><Icon icon="lucide:lock" class="text-[12px]" />{t('settings.connections.forced')}</span>
       {:else}
         <Switch label={t('settings.connections.enableTestClients')} checked={mockEnabled} onchange={toggleMock} />
       {/if}
@@ -303,7 +291,7 @@
         <div id="accounts.mock-state">
           {#each mockProviders as provider (provider.id)}
             <Row label={`${t('settings.connections.mockState')} · ${provider.name}`} hint={t('settings.connections.mockStateHint')}>
-              <Select size="sm" class="w-[clamp(9rem,30%,13rem)]" testid="mock-state-{provider.id}" dialog={`${t('settings.connections.mockState')} · ${provider.name}`} value={mockMode?.states[provider.id] ?? 'ok'} options={mockOptions} onchange={(state) => putMockState(provider, state)} />
+              <Select size="sm" class="w-[clamp(9rem,30%,13rem)]" testid="mock-state-{provider.id}" dialog={`${t('settings.connections.mockState')} · ${provider.name}`} value={mockMode.states[provider.id] ?? 'ok'} options={mockOptions} onchange={(state) => putMockState(provider, state)} />
             </Row>
           {/each}
         </div>
@@ -311,6 +299,7 @@
       <SettingFields fields={mockFields} />
     {/if}
   </Section>
+  {/if}
 
   {#if showCredentials}
     <Section id="accounts.registrations" title={t('settings.connections.registrations')} description={t('settings.connections.registrationsDescription')}>

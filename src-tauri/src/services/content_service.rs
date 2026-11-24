@@ -539,9 +539,12 @@ pub async fn save_from_message(pool: &Pool<Sqlite>, app_data: &Path, profile_id:
     let content: String = row.get::<Option<String>, _>("content").unwrap_or_default();
     let candidates = media_candidates(&attachments, &content);
     let candidate = candidates.get(index.unwrap_or(0)).cloned().ok_or_else(|| "The message has no image, GIF or video to save".to_string())?;
-    let bytes = match asset_bytes(pool, app_data, message_id, &candidate.name).await {
-        Some(bytes) => bytes,
-        None => fetch_bytes(&PostContentInput { source_url: Some(candidate.url.clone()), data: candidate.url.starts_with("data:").then(|| candidate.url.clone()), mime_type: candidate.mime_type.clone(), ..PostContentInput::default() }).await?,
+    let bytes = match attachments.iter().find(|a| a.url.as_deref() == Some(candidate.url.as_str())) {
+        Some(attachment) => crate::services::attachment_service::bytes(pool, app_data, message_id, attachment).await?,
+        None => match asset_bytes(pool, app_data, message_id, &candidate.name).await {
+            Some(bytes) => bytes,
+            None => fetch_bytes(&PostContentInput { source_url: Some(candidate.url.clone()), data: candidate.url.starts_with("data:").then(|| candidate.url.clone()), mime_type: candidate.mime_type.clone(), ..PostContentInput::default() }).await?,
+        },
     };
     let sender: Option<String> = row.get("sender_name");
     let name = std::path::Path::new(&candidate.name).file_stem().and_then(|s| s.to_str()).filter(|s| !s.is_empty()).map(String::from).unwrap_or_else(|| sender.clone().map(|s| format!("From {}", s)).unwrap_or_else(|| "Saved".to_string()));

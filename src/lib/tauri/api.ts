@@ -79,6 +79,11 @@ import type {
   MockMode,
   MockServerState,
   CalendarResponse,
+  EventScope,
+  EventDraft,
+  FreeBusyInput,
+  FreeBusy,
+  BusySpan,
   ContentKind,
   ContentItem,
   ContentSort,
@@ -427,11 +432,17 @@ export async function putEventMerge(event_ids: string[], merged: boolean): Promi
 export async function putEvent(input: PutEventInput): Promise<CalendarEvent> {
   return await invoke('put_event', { input })
 }
-export async function putEventResponse(event_id: string, response: CalendarResponse): Promise<CalendarEvent> {
-  return await invoke('put_event_response', { eventId: event_id, response })
+export async function putEventResponse(event_id: string, response: CalendarResponse, comment?: string, proposed?: BusySpan): Promise<CalendarEvent> {
+  return await invoke('put_event_response', { eventId: event_id, response, comment, proposedStart: proposed?.start, proposedEnd: proposed?.end })
 }
-export async function deleteEvent(event_id: string): Promise<void> {
-  return await invoke('delete_event', { eventId: event_id })
+export async function deleteEvent(event_id: string, scope?: EventScope): Promise<void> {
+  return await invoke('delete_event', { eventId: event_id, scope })
+}
+export async function getFreeBusy(input: FreeBusyInput): Promise<FreeBusy[]> {
+  return await invoke('get_free_busy', { input })
+}
+export async function postEventDraft(text: string): Promise<EventDraft[]> {
+  return await invoke('post_event_draft', { text })
 }
 export async function getCalendarExport(): Promise<string> {
   return await invoke('get_calendar_export')

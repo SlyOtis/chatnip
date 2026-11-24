@@ -1,7 +1,9 @@
 import { writable } from 'svelte/store'
-import type { ProvidersResponse } from './types'
+import type { MockMode, ProvidersResponse } from './types'
 
 export const providersStore = writable<ProvidersResponse>({ is_loading: false, data: [] })
+
+export const mockModeStore = writable<MockMode | null>(null)
 
 export type ConnectionPhase = 'idle' | 'waiting' | 'connected' | 'failed'
 

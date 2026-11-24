@@ -1,4 +1,4 @@
-use fantoccini::{elements::Element, Client, ClientBuilder, Locator};
+use fantoccini::{elements::Element, wd::WindowHandle, Client, ClientBuilder, Locator};
 use serde_json::{json, Value};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
@@ -121,6 +121,12 @@ pub struct App {
     keep: Option<tempfile::TempDir>,
     slot: Slot,
     debug: Option<&'static str>,
+    main: String,
+    window: std::sync::Mutex<String>,
+}
+
+fn handle(id: &str) -> WindowHandle {
+    WindowHandle::try_from(id.to_string()).unwrap_or_else(|e| panic!("{} is not a window handle: {}", id, e))
 }
 
 impl App {
@@ -198,7 +204,10 @@ impl App {
         wait_port(slot.oauth());
         let mut child = Self::spawn(&home, port, slot.oauth(), debug);
         match Self::connect(port).await {
-            Some(client) => App { client, home, port, child, keep: Some(dir), slot, debug },
+            Some(client) => {
+                let main: String = client.window().await.map(String::from).unwrap_or_default();
+                App { client, home, port, child, keep: Some(dir), slot, debug, window: std::sync::Mutex::new(main.clone()), main }
+            }
             None => {
                 let _ = child.kill();
                 let kept = dir.keep();
@@ -252,6 +261,65 @@ impl App {
         wait_port(self.slot.oauth());
         self.child = Self::spawn(&self.home, self.port, self.slot.oauth(), self.debug);
         self.client = Self::connect(self.port).await.unwrap_or_else(|| panic!("WebDriver on port {} did not answer after the relaunch; log in {}", self.port, self.home.join("app.log").display()));
+        self.main = self.client.window().await.map(String::from).unwrap_or_default();
+        *self.window.lock().unwrap() = self.main.clone();
+    }
+
+    fn current(&self) -> String {
+        self.window.lock().unwrap().clone()
+    }
+
+    async fn switch(&self, id: &str) -> bool {
+        if self.client.switch_to_window(handle(id)).await.is_err() {
+            return false;
+        }
+        *self.window.lock().unwrap() = id.to_string();
+        true
+    }
+
+    async fn handles(&self) -> Vec<String> {
+        self.client.windows().await.map(|list| list.into_iter().map(String::from).collect()).unwrap_or_default()
+    }
+
+    pub async fn settle(&self) {
+        let current = self.current();
+        let open = self.handles().await;
+        if open.iter().any(|id| *id == current) {
+            return;
+        }
+        let main = self.main.clone();
+        if !self.switch(&main).await {
+            if let Some(first) = open.first() {
+                self.switch(first).await;
+            }
+        }
+    }
+
+    pub async fn main_window(&self) {
+        let main = self.main.clone();
+        self.switch(&main).await;
+    }
+
+    async fn exists_here(&self, selector: &str) -> bool {
+        self.check(&format!("document.querySelector({})", js_string(selector))).await
+    }
+
+    pub async fn locate(&self, selector: &str) -> bool {
+        self.settle().await;
+        if self.exists_here(selector).await {
+            return true;
+        }
+        let origin = self.current();
+        for id in self.handles().await {
+            if id == origin || !self.switch(&id).await {
+                continue;
+            }
+            if self.exists_here(selector).await {
+                return true;
+            }
+        }
+        self.switch(&origin).await;
+        false
     }
 
     pub async fn relaunch_ready(&mut self) {
@@ -357,6 +425,7 @@ impl App {
     }
 
     pub async fn goto(&self, path: &str) {
+        self.main_window().await;
         self.js("window.__e2eStale = true").await;
         self.client.goto(&format!("tauri://localhost{}", path)).await.unwrap();
         self.wait("the old page to unload", "!window.__e2eStale").await;
@@ -365,23 +434,37 @@ impl App {
     }
 
     pub async fn exists(&self, selector: &str) -> bool {
-        self.check(&format!("document.querySelector({})", js_string(selector))).await
+        self.locate(selector).await
     }
 
     pub async fn count(&self, selector: &str) -> usize {
+        self.locate(selector).await;
         self.js(&format!("return document.querySelectorAll({}).length", js_string(selector))).await.as_u64().unwrap_or(0) as usize
     }
 
     pub async fn visible(&self, selector: &str) -> bool {
-        self.check(&format!("(() => {{ const el = document.querySelector({}); if (!el) return false; const box = el.getBoundingClientRect(); return box.width > 0 && box.height > 0 && getComputedStyle(el).visibility !== 'hidden' }})()", js_string(selector))).await
+        self.locate(selector).await && self.check(&format!("(() => {{ const el = document.querySelector({}); if (!el) return false; const box = el.getBoundingClientRect(); return box.width > 0 && box.height > 0 && getComputedStyle(el).visibility !== 'hidden' }})()", js_string(selector))).await
     }
 
     pub async fn see(&self, selector: &str) {
-        self.wait(&format!("{} to exist", selector), &format!("document.querySelector({})", js_string(selector))).await
+        let started = Instant::now();
+        while !self.locate(selector).await {
+            if started.elapsed() > WAIT {
+                panic!("timed out waiting for {} to exist in any window; url {}; log {}", selector, self.url().await, self.home.join("app.log").display());
+            }
+            tokio::time::sleep(POLL).await;
+        }
     }
 
     pub async fn gone(&self, selector: &str) {
-        self.wait(&format!("{} to go away", selector), &format!("!document.querySelector({})", js_string(selector))).await
+        let started = Instant::now();
+        while self.locate(selector).await {
+            if started.elapsed() > WAIT {
+                panic!("timed out waiting for {} to go away; url {}; log {}", selector, self.url().await, self.home.join("app.log").display());
+            }
+            tokio::time::sleep(POLL).await;
+        }
+        self.settle().await;
     }
 
     pub async fn find(&self, selector: &str) -> Element {
@@ -417,6 +500,7 @@ impl App {
     }
 
     pub async fn texts(&self, selector: &str) -> Vec<String> {
+        self.locate(selector).await;
         self.js(&format!("return [...document.querySelectorAll({})].map((el) => el.textContent.trim())", js_string(selector))).await.as_array().cloned().unwrap_or_default().into_iter().filter_map(|v| v.as_str().map(String::from)).collect()
     }
 
@@ -431,6 +515,11 @@ impl App {
     }
 
     pub async fn press(&self, selector: Option<&str>, key: &str, modifiers: &[&str]) {
+        if let Some(selector) = selector {
+            self.see(selector).await;
+        } else {
+            self.settle().await;
+        }
         let target = match selector {
             Some(selector) => format!("document.querySelector({})", js_string(selector)),
             None => "(document.activeElement || document.body)".to_string(),

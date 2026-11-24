@@ -19,7 +19,7 @@
   import type { Attachment } from '$lib/tauri/types'
   import { modalsShow } from '$lib/modals'
   import { api } from '$lib/tauri'
-  import { attachmentInput, readFileAsBase64 } from '$lib/media'
+  import { attachmentInput, attachmentSrc, readFileAsBase64 } from '$lib/media'
   import { showTooltip } from '$lib/tooltip'
   import { t } from '$lib/i18n.svelte'
 
@@ -77,13 +77,23 @@
     }
   }
 
+  const VIEWABLE = /^(audio\/|text\/|application\/(pdf|json)$)/i
+
+  function openFile(attachment: Attachment, e: MouseEvent) {
+    if (!e.metaKey && VIEWABLE.test(attachment.content_type)) {
+      modalsShow({ source: attachmentSrc(messageId, attachment), alt: attachment.name, mime: attachment.content_type })
+      return
+    }
+    preview(attachment, !e.metaKey)
+  }
+
   function handleImageClick(attachment: Attachment, e: MouseEvent) {
     if (e.altKey) {
       e.preventDefault()
       favourite(attachment)
       return
     }
-    modalsShow({ source: attachment.url ?? `asset://localhost/${attachment.id}`, alt: attachment.name })
+    modalsShow({ source: attachmentSrc(messageId, attachment), alt: attachment.name, mime: attachment.content_type })
   }
 </script>
 
@@ -97,9 +107,9 @@
           <div class="group/att relative overflow-hidden rounded-[8px] bg-paper-2 hairline {images.length === 1 ? 'aspect-[4/3] max-h-72' : 'aspect-square'}">
             <button class="block size-full" onclick={(e) => handleImageClick(attachment, e)} aria-label={t('conversation.link.open', { name: attachment.name })}>
               {#if attachment.content_type.startsWith('video/')}
-                <video src={attachment.url ?? `asset://localhost/${attachment.id}`} class="size-full object-cover" muted playsinline preload="metadata"></video>
+                <video src={attachmentSrc(messageId, attachment)} class="size-full object-cover" muted playsinline preload="metadata"></video>
               {:else}
-                <img src={attachment.url ?? `asset://localhost/${attachment.id}`} alt={attachment.name} class="size-full object-cover" />
+                <img src={attachmentSrc(messageId, attachment)} alt={attachment.name} loading="lazy" class="size-full object-cover" />
               {/if}
               <span class="absolute inset-0 flex items-center justify-center opacity-0 group-hover/att:bg-ink/25 group-hover/att:opacity-100">
                 <Icon icon="lucide:zoom-in" class="text-[18px] text-paper" />
@@ -128,7 +138,7 @@
             class="group/file flex h-8 max-w-[16rem] items-center gap-2 rounded-[0.5rem] px-2.5 text-left hairline disabled:cursor-default"
             disabled={!messageId}
             onmouseenter={(e) => showTooltip(e.currentTarget, t('conversation.attachment.preview'))}
-            onclick={(e) => preview(attachment, !e.metaKey)}
+            onclick={(e) => openFile(attachment, e)}
           >
             <Icon icon={busy(attachment) ? 'lucide:loader-circle' : getAttachmentIcon(attachment.content_type)} class="shrink-0 text-[14px] text-ink-3 {busy(attachment) ? 'animate-spin' : ''}" />
             <span class="min-w-0 truncate text-[13px] text-ink group-enabled/file:group-hover/file:underline">{attachment.name}</span>

@@ -25,10 +25,10 @@ use crate::services::{MessageService, MessageLoadOptions};
 
 macro_rules! log_command {
     ($name:expr) => {
-        println!("📍 Command: {}", $name);
+        log::debug!("Command: {}", $name);
     };
     ($name:expr, $($arg:tt)*) => {
-        println!("📍 Command: {} - {}", $name, format!($($arg)*));
+        log::debug!("Command: {} - {}", $name, format!($($arg)*));
     };
 }
 
@@ -55,7 +55,7 @@ pub async fn post_startup(
     log_command!("post_startup");
     drop(crate::STARTUP.lock().await);
     if let Err(e) = crate::services::connection_service::put_capabilities(service.db()).await {
-        eprintln!("Capabilities were not refreshed: {}", e);
+        log::warn!("Capabilities were not refreshed: {}", e);
     }
     
     // Get active profile with all details
@@ -73,14 +73,14 @@ pub async fn post_startup(
             tauri::async_runtime::spawn(async move {
                 for provider_id in missing {
                     if let Err(e) = put_provider_logo(handle.state::<ChatnipService>(), logo_window.clone(), provider_id).await {
-                        println!("   ⚠️ Failed to fetch logo: {}", e);
+                        log::error!("Failed to fetch logo: {}", e);
                     }
                 }
             });
         }
 
         // Emit profile state update
-        window.emit("profile-updated", &ProfileResponse {
+        window.app_handle().emit("profile-updated", &ProfileResponse {
             data: Some(state.clone()),
             is_loading: false,
         })
@@ -101,7 +101,7 @@ pub async fn post_startup(
                 conversation.update_summary(service.db()).await.ok();
                 conversation.load_display(service.db()).await.ok();
                 
-                window.emit("conversation-updated", &ConversationResponse { data: Some(conversation.clone()), is_loading: false })
+                window.app_handle().emit("conversation-updated", &ConversationResponse { data: Some(conversation.clone()), is_loading: false })
                     .map_err(|e| format!("Failed to emit conversation event: {}", e))?;
             }
         }
@@ -499,7 +499,7 @@ pub async fn put_profile(
     profile.update_setup_step(service.db()).await?;
     
     if let Ok(Some(profile_state)) = load_profile_with_settings_and_theme(&service).await {
-        window.emit("profile-updated", &ProfileResponse {
+        window.app_handle().emit("profile-updated", &ProfileResponse {
             data: Some(profile_state),
             is_loading: false,
         })
@@ -552,7 +552,7 @@ pub async fn put_profile_settings(
     .map_err(|e| format!("Failed to update settings: {}", e))?;
     let profile_data = load_profile_with_settings_and_theme(&service).await?
         .ok_or_else(|| "Profile not found after update".to_string())?;
-    window.emit("profile-updated", &ProfileResponse {
+    window.app_handle().emit("profile-updated", &ProfileResponse {
         data: Some(profile_data.clone()),
         is_loading: false,
     })
@@ -722,7 +722,7 @@ pub async fn put_profile_theme(
         .map_err(|e| format!("Failed to update profile theme reference: {}", e))?;
     let profile_data = load_profile_with_settings_and_theme(&service).await?
         .ok_or_else(|| "Profile not found after theme update".to_string())?;
-    window.emit("profile-updated", &profile_data)
+    window.app_handle().emit("profile-updated", &profile_data)
         .map_err(|e| format!("Failed to emit event: {}", e))?;
     
     Ok(ProfileResponse {
@@ -1004,7 +1004,7 @@ pub async fn post_profile_theme(
     
     let profile_data = load_profile_with_settings_and_theme(&service).await?
         .ok_or_else(|| "Profile not found after theme creation".to_string())?;
-    window.emit("profile-updated", &profile_data)
+    window.app_handle().emit("profile-updated", &profile_data)
         .map_err(|e| format!("Failed to emit event: {}", e))?;
     Ok(ProfileResponse {
         data: Some(profile_data),
@@ -1114,7 +1114,7 @@ pub async fn post_profile_avatar(
     
     let profile_data = load_profile_with_settings_and_theme(&service).await?
         .ok_or_else(|| "Profile not found after avatar update".to_string())?;
-    window.emit("profile-updated", &profile_data)
+    window.app_handle().emit("profile-updated", &profile_data)
         .map_err(|e| format!("Failed to emit event: {}", e))?;
     Ok(avatar_id)
 }
@@ -1218,7 +1218,7 @@ pub async fn put_profile_avatar(
         .map_err(|e| format!("Failed to update profile avatar: {}", e))?;
     let profile_data = load_profile_with_settings_and_theme(&service).await?
         .ok_or_else(|| "Profile not found after avatar update".to_string())?;
-    window.emit("profile-updated", &profile_data)
+    window.app_handle().emit("profile-updated", &profile_data)
         .map_err(|e| format!("Failed to emit event: {}", e))?;
     Ok(ProfileResponse {
         data: Some(profile_data),
@@ -1238,11 +1238,11 @@ pub async fn get_conversations(
     // Get active profile
     let profile = match Profile::get_active(service.db()).await? {
         Some(p) => {
-            println!("  ✅ Found active profile: {}", p.id);
+            log::debug!("Found active profile: {}", p.id);
             p
         },
         None => {
-            println!("  ⚠️ No active profile found, returning empty conversations");
+            log::info!("No active profile found, returning empty conversations");
             return Ok(ConversationsResponse {
                 data: vec![],
                 is_loading: false,
@@ -1469,7 +1469,7 @@ pub async fn get_conversation(
     conversation.update_summary(service.db()).await.ok();
     
     // Emit initial conversation data
-    window.emit("conversation-loaded", &conversation)
+    window.app_handle().emit("conversation-loaded", &conversation)
         .map_err(|e| format!("Failed to emit conversation-loaded event: {}", e))?;
     
     // Load messages with all associated data asynchronously
@@ -1488,7 +1488,7 @@ pub async fn get_conversation(
         .map_err(|e| format!("Failed to load enhanced messages: {}", e))?;
     
     // Emit messages data
-    window.emit("conversation-messages-loaded", &enhanced_messages)
+    window.app_handle().emit("conversation-messages-loaded", &enhanced_messages)
         .map_err(|e| format!("Failed to emit conversation-messages-loaded event: {}", e))?;
     
     // Optionally sync fresh data from Microsoft Graph if provider is connected
@@ -1508,7 +1508,7 @@ pub async fn get_conversation(
                     window_clone,
                     conversation_id_clone
                 ).await {
-                    eprintln!("❌ Failed to sync Microsoft conversation assets: {}", e);
+                    log::error!("Failed to sync Microsoft conversation assets: {}", e);
                 }
             }
         }
@@ -1529,9 +1529,9 @@ pub async fn post_message_reply(
     crate::services::outbound_service::started(window.app_handle(), &sent);
     let message = sent.into_iter().next().ok_or_else(|| "Nothing was sent".to_string())?;
     let messages_response = get_current_messages(service.clone(), window.clone()).await?;
-    window.emit("messages-updated", &messages_response).map_err(|e| format!("Failed to emit messages update: {}", e))?;
+    window.app_handle().emit("messages-updated", &messages_response).map_err(|e| format!("Failed to emit messages update: {}", e))?;
     let conversations = get_conversations(service.clone()).await?;
-    window.emit("conversations-updated", &conversations).map_err(|e| format!("Failed to emit conversations update: {}", e))?;
+    window.app_handle().emit("conversations-updated", &conversations).map_err(|e| format!("Failed to emit conversations update: {}", e))?;
     Ok(message)
 }
 
@@ -1547,9 +1547,9 @@ pub async fn post_message_forward(
     let messages = crate::services::outbound_service::put_outbound(service.db(), &app_data, crate::services::outbound_service::Outbound::Forward(input), hold, Utc::now()).await?;
     crate::services::outbound_service::started(window.app_handle(), &messages);
     let messages_response = get_current_messages(service.clone(), window.clone()).await?;
-    window.emit("messages-updated", &messages_response).map_err(|e| format!("Failed to emit messages update: {}", e))?;
+    window.app_handle().emit("messages-updated", &messages_response).map_err(|e| format!("Failed to emit messages update: {}", e))?;
     let conversations = get_conversations(service.clone()).await?;
-    window.emit("conversations-updated", &conversations).map_err(|e| format!("Failed to emit conversations update: {}", e))?;
+    window.app_handle().emit("conversations-updated", &conversations).map_err(|e| format!("Failed to emit conversations update: {}", e))?;
     Ok(messages)
 }
 
@@ -1597,10 +1597,10 @@ pub async fn post_message(
     }
     let message = sent.into_iter().next().ok_or_else(|| "Nothing was sent".to_string())?;
     let messages_response = get_current_messages(service.clone(), window.clone()).await?;
-    window.emit("messages-updated", &messages_response)
+    window.app_handle().emit("messages-updated", &messages_response)
         .map_err(|e| format!("Failed to emit messages update: {}", e))?;
     let conversations = get_conversations(service.clone()).await?;
-    window.emit("conversations-updated", &conversations)
+    window.app_handle().emit("conversations-updated", &conversations)
         .map_err(|e| format!("Failed to emit conversations update: {}", e))?;
     Ok(message)
 }
@@ -1659,7 +1659,7 @@ pub async fn post_message_reaction(
     crate::services::action_service::on_reaction(window.app_handle().clone(), message_id.clone());
     // Emit messages-updated with fresh data
     let messages_response = get_current_messages(service.clone(), window.clone()).await?;
-    window.emit("messages-updated", &messages_response)
+    window.app_handle().emit("messages-updated", &messages_response)
         .map_err(|e| format!("Failed to emit messages update: {}", e))?;
     Ok(())
 }
@@ -1687,7 +1687,7 @@ pub async fn post_sync(
         .await
         .map_err(|e| format!("Failed to get enabled providers: {}", e))?;
 
-    println!("🔍 Found {} enabled providers to sync", rows.len());
+    log::info!("Found {} enabled providers to sync", rows.len());
 
     let mut sync_count = 0;
     let mut errors = vec![];
@@ -1736,16 +1736,16 @@ pub async fn post_sync(
         match sync_result {
             Ok(Ok(_)) => {
                 sync_count += 1;
-                println!("✅ Successfully synced provider {}", provider_id);
+                log::info!("Successfully synced provider {}", provider_id);
             }
             Ok(Err(e)) => {
                 let error_msg = format!("Failed to sync provider {}: {}", provider_id, e);
                 errors.push(error_msg.clone());
-                println!("⚠️ {}", error_msg);
+                log::info!("{}", error_msg);
             }
             Err(_) => {
                 let error_msg = format!("Provider {} sync timed out after 60 seconds", provider_id);
-                eprintln!("❌ {}", error_msg);
+                log::warn!("{}", error_msg);
                 errors.push(error_msg);
             }
         }
@@ -1764,33 +1764,33 @@ pub async fn post_sync(
     let updated_users_response = get_users(service.clone()).await?;
     
     // Emit updated conversations
-    window.emit("conversations-updated", &ConversationsResponse {
+    window.app_handle().emit("conversations-updated", &ConversationsResponse {
         data: updated_conversations_response.data,
         is_loading: false,
     }).map_err(|e| format!("Failed to emit conversations update: {}", e))?;
     
     // Emit updated providers (includes auth status, sync timestamps, etc.)
-    window.emit("providers-updated", &ProvidersResponse {
+    window.app_handle().emit("providers-updated", &ProvidersResponse {
         data: updated_providers_response.data,
         is_loading: false,
     }).map_err(|e| format!("Failed to emit providers update: {}", e))?;
     
     // Emit updated profile (includes user associations from sync)
     if let Some(profile) = updated_profile {
-        window.emit("profile-updated", &ProfileResponse {
+        window.app_handle().emit("profile-updated", &ProfileResponse {
             data: Some(profile),
             is_loading: false,
         }).map_err(|e| format!("Failed to emit profile update: {}", e))?;
     }
     
     // Emit updated users (new users may have been created during sync)
-    window.emit("users-updated", &UsersResponse {
+    window.app_handle().emit("users-updated", &UsersResponse {
         data: updated_users_response.data,
         is_loading: false,
     }).map_err(|e| format!("Failed to emit users update: {}", e))?;
     
     // Emit sync complete event
-    window.emit("sync-complete", serde_json::json!({
+    window.app_handle().emit("sync-complete", serde_json::json!({
         "sync_count": sync_count,
         "errors": errors,
     })).map_err(|e| format!("Failed to emit sync complete: {}", e))?;
@@ -1838,7 +1838,7 @@ pub async fn get_current_conversation(
             conv.load_display(service.db()).await.ok();
             
             // Also emit the conversation-updated event for other listeners
-            window.emit("conversation-updated", &ConversationResponse { data: Some(conv.clone()), is_loading: false })
+            window.app_handle().emit("conversation-updated", &ConversationResponse { data: Some(conv.clone()), is_loading: false })
                 .map_err(|e| format!("Failed to emit conversation event: {}", e))?;
             
             // Load and emit messages separately
@@ -1855,15 +1855,15 @@ pub async fn get_current_conversation(
                 let messages: Vec<Message> = enhanced_messages.into_iter()
                     .map(|em| em.message)
                     .collect();
-                println!("  📤 Emitting messages-updated event with {} messages", messages.len());
-                window.emit("messages-updated", &MessagesResponse {
+                log::info!("Emitting messages-updated event with {} messages", messages.len());
+                window.app_handle().emit("messages-updated", &MessagesResponse {
                     data: messages,
                     is_loading: false,
                 })
                     .map_err(|e| format!("Failed to emit messages event: {}", e))?;
-                println!("  ✅ Messages emitted for conversation {}", conversation_id);
+                log::info!("Messages emitted for conversation {}", conversation_id);
             } else {
-                println!("  ⚠️ Failed to load messages for conversation {}", conversation_id);
+                log::error!("Failed to load messages for conversation {}", conversation_id);
             }
             
             Some(conv)
@@ -1913,7 +1913,7 @@ pub async fn put_current_conversation(
             conv
         },
         None => {
-            println!("  ❌ Conversation not found: {}", conversation_id);
+            log::info!("Conversation not found: {}", conversation_id);
             return Err("Conversation not found".to_string());
         }
     };
@@ -1923,10 +1923,10 @@ pub async fn put_current_conversation(
     conversation.tags = crate::models::ObjectTag::get_conversation(service.db(), &conversation.id).await.unwrap_or_default();
     conversation.load_display(service.db()).await.ok();
     
-    println!("  ✅ Found conversation: {} ({} providers)", conversation.name, conversation.providers.len());
+    log::info!("Found conversation: {} ({} providers)", conversation.name, conversation.providers.len());
     
     // Load messages
-    println!("  🔄 Loading messages for conversation...");
+    log::info!("Loading messages for conversation...");
     let message_service = MessageService::new(service.db().clone());
     let load_options = MessageLoadOptions {
         load_reactions: true,
@@ -1940,7 +1940,7 @@ pub async fn put_current_conversation(
         .map_err(|e| format!("Failed to load messages: {}", e))?;
     
     // Emit conversation-updated for the new current conversation
-    window.emit("conversation-updated", &ConversationResponse {
+    window.app_handle().emit("conversation-updated", &ConversationResponse {
         data: Some(conversation.clone()),
         is_loading: false,
     }).map_err(|e| format!("Failed to emit conversation-updated event: {}", e))?;
@@ -1949,14 +1949,14 @@ pub async fn put_current_conversation(
     let message_list: Vec<Message> = messages.iter()
         .map(|em| em.message.clone())
         .collect();
-    window.emit("messages-updated", &MessagesResponse {
+    window.app_handle().emit("messages-updated", &MessagesResponse {
         data: message_list,
         is_loading: false,
     }).map_err(|e| format!("Failed to emit messages-updated event: {}", e))?;
     
     // Emit profile-updated since we updated the last_id
     if let Ok(Some(profile_state)) = load_profile_with_settings_and_theme(&service).await {
-        window.emit("profile-updated", &ProfileResponse {
+        window.app_handle().emit("profile-updated", &ProfileResponse {
             data: Some(profile_state),
             is_loading: false,
         }).map_err(|e| format!("Failed to emit profile event: {}", e))?;
@@ -2013,20 +2013,20 @@ pub async fn delete_current_conversation(
         .map_err(|e| format!("Failed to clear current conversation: {}", e))?;
     
     // Emit conversation-updated with null to clear the current conversation
-    window.emit("conversation-updated", &ConversationResponse {
+    window.app_handle().emit("conversation-updated", &ConversationResponse {
         data: None,
         is_loading: false,
     }).map_err(|e| format!("Failed to emit conversation-updated event: {}", e))?;
     
     // Emit messages-updated with empty array to clear messages
-    window.emit("messages-updated", &MessagesResponse {
+    window.app_handle().emit("messages-updated", &MessagesResponse {
         data: vec![],
         is_loading: false,
     }).map_err(|e| format!("Failed to emit messages-updated event: {}", e))?;
     
     // Emit profile-updated since we cleared the last_id
     if let Ok(Some(profile_state)) = load_profile_with_settings_and_theme(&service).await {
-        window.emit("profile-updated", &ProfileResponse {
+        window.app_handle().emit("profile-updated", &ProfileResponse {
             data: Some(profile_state),
             is_loading: false,
         }).map_err(|e| format!("Failed to emit profile event: {}", e))?;
@@ -2050,16 +2050,16 @@ pub async fn get_current_messages(
     // Get current conversation ID from profile
     let conversation_id = match get_current_conversation_id(service.db()).await? {
         Some(id) => {
-            println!("  ✅ Current conversation: {}", id);
+            log::info!("Current conversation: {}", id);
             id
         },
         None => {
-            println!("  ⚠️ No current conversation set, returning empty messages");
+            log::info!("No current conversation set, returning empty messages");
             let response = MessagesResponse {
                 data: vec![],
                 is_loading,
             };
-            window.emit("messages-updated", &response)
+            window.app_handle().emit("messages-updated", &response)
                 .map_err(|e| format!("Failed to emit messages event: {}", e))?;
             return Ok(response);
         }
@@ -2083,16 +2083,16 @@ pub async fn get_current_messages(
         .map(|em| em.message)
         .collect();
     
-    println!("  📊 Loaded {} messages for conversation", messages.len());
+    log::debug!("Loaded {} messages for conversation", messages.len());
     
     // Emit messages
-    println!("  📤 Emitting messages-updated event with {} messages", messages.len());
-    window.emit("messages-updated", &MessagesResponse {
+    log::info!("Emitting messages-updated event with {} messages", messages.len());
+    window.app_handle().emit("messages-updated", &MessagesResponse {
         data: messages.clone(),
         is_loading,
     })
         .map_err(|e| format!("Failed to emit messages event: {}", e))?;
-    println!("  ✅ Messages event emitted successfully");
+    log::info!("Messages event emitted successfully");
     
     Ok(MessagesResponse {
         data: messages,
@@ -2142,10 +2142,10 @@ pub async fn get_older_messages(
             match provider.more_messages(service.db(), &conversation_id).await {
                 Ok(count) => {
                     message_count += count;
-                    println!("📥 Loaded {} more messages from provider {}", count, provider.id);
+                    log::debug!("Loaded {} more messages from provider {}", count, provider.id);
                 }
                 Err(e) => {
-                    eprintln!("⚠️ Failed to load more messages from provider {}: {}", provider.id, e);
+                    log::error!("Failed to load more messages from provider {}: {}", provider.id, e);
                 }
             }
         }
@@ -2155,7 +2155,7 @@ pub async fn get_older_messages(
     service.loading_state().finish_loading(loading_key_conversations());
     
     // Emit event to notify frontend
-    window.emit("more-messages-loaded", serde_json::json!({
+    window.app_handle().emit("more-messages-loaded", serde_json::json!({
         "conversation_id": conversation_id,
         "message_count": message_count
     })).map_err(|e| format!("Failed to emit more-messages-loaded event: {}", e))?;
@@ -2219,6 +2219,9 @@ pub async fn put_app_setting(
 ) -> Result<std::collections::HashMap<String, String>, String> {
     log_command!("put_app_setting", "key: {}", key);
     crate::models::AppSetting::put(service.db(), &key, &value).await?;
+    if key.starts_with(crate::models::app_setting::TRAY_PREFIX) {
+        crate::services::tray_service::apply(&app).await?;
+    }
     if crate::models::AppSetting::switches_mock_off(&key, &value) && crate::commands_people::mock_forced().is_none() {
         if let Some(profile) = crate::models::Profile::get_active(service.db()).await? {
             let mocks: Vec<String> = sqlx::query_scalar("SELECT id FROM provider WHERE profile_id = ?1 AND provider_type = 'mock'")
@@ -2242,11 +2245,11 @@ pub async fn post_log(
     let timestamp = chrono::Utc::now().format("%Y-%m-%d %H:%M:%S%.3f");
     let source_str = source.unwrap_or_else(|| "frontend".to_string());
     match level.as_str() {
-        "debug" => println!("🐛 [{} {}] {}", timestamp, source_str, message),
-        "info" => println!("ℹ️  [{} {}] {}", timestamp, source_str, message),
-        "warn" => println!("⚠️  [{} {}] {}", timestamp, source_str, message),
-        "error" => println!("❌ [{} {}] {}", timestamp, source_str, message),
-        _ => println!("📝 [{} {}] {}", timestamp, source_str, message),
+        "debug" => log::debug!("[{} {}] {}", timestamp, source_str, message),
+        "info" => log::info!("[{} {}] {}", timestamp, source_str, message),
+        "warn" => log::warn!("[{} {}] {}", timestamp, source_str, message),
+        "error" => log::error!("[{} {}] {}", timestamp, source_str, message),
+        _ => log::info!("[{} {}] {}", timestamp, source_str, message),
     }
     Ok(())
 }
@@ -2283,19 +2286,19 @@ pub async fn load_message_assets(
                 // Sync assets from Graph API
                 match message_service.sync_message_assets_from_graph(&enhanced_message.message, &auth, &provider).await {
                         Ok(assets) => {
-                            println!("✅ Synced {} assets for message {}", assets.len(), message_id);
+                            log::info!("Synced {} assets for message {}", assets.len(), message_id);
                             
                             // Reload the message with updated assets
                             if let Ok(updated_message) = message_service
                                 .load_message(&message_id, MessageLoadOptions::default())
                                 .await
                             {
-                                window.emit("message-assets-updated", &updated_message)
+                                window.app_handle().emit("message-assets-updated", &updated_message)
                                     .map_err(|e| format!("Failed to emit message-assets-updated event: {}", e))?;
                             }
                         }
                         Err(e) => {
-                            println!("⚠️ Failed to sync assets for message {}: {}", message_id, e);
+                            log::error!("Failed to sync assets for message {}: {}", message_id, e);
                         }
                     }
                     
@@ -2339,7 +2342,7 @@ pub async fn get_providers(
                 provider.load_account(db).await.ok();
                 providers.push(provider);
             },
-            Err(e) => eprintln!("Failed to load provider: {}", e),
+            Err(e) => log::error!("Failed to load provider: {}", e),
         }
     }
     
@@ -2357,11 +2360,11 @@ pub async fn get_users(
     
     let profile_id = match get_current_profile_id(service.db()).await {
         Ok(id) => {
-            println!("  ✅ Found profile: {}", id);
+            log::debug!("Found profile: {}", id);
             id
         },
         Err(e) => {
-            println!("  ⚠️ No profile found: {}", e);
+            log::info!("No profile found: {}", e);
             return Ok(UsersResponse {
                 data: vec![],
                 is_loading: false,
@@ -2370,7 +2373,7 @@ pub async fn get_users(
     };
     
     let users = User::get_all_for_profile(service.db(), &profile_id).await?;
-    println!("  📊 Loaded {} users for profile", users.len());
+    log::debug!("Loaded {} users for profile", users.len());
     
     Ok(UsersResponse {
         data: users,
@@ -2422,7 +2425,7 @@ pub async fn put_provider_theme(
     .await
     .map_err(|e| format!("Failed to update provider theme: {}", e))?;
     
-    window.emit("provider-theme-updated", &theme)
+    window.app_handle().emit("provider-theme-updated", &theme)
         .map_err(|e| format!("Failed to emit event: {}", e))?;
     
     Ok(theme)
@@ -2529,14 +2532,14 @@ async fn sync_microsoft_conversation_assets(
     window: Window,
     conversation_id: String
 ) -> Result<(), String> {
-    println!("🔄 Background sync of assets for conversation {} from Microsoft Graph", conversation_id);
+    log::info!("Background sync of assets for conversation {} from Microsoft Graph", conversation_id);
 
     let updated_messages = message_service
         .load_conversation_messages(&conversation_id, MessageLoadOptions::default())
         .await
         .map_err(|e| format!("Failed to load conversation messages: {}", e))?;
 
-    window.emit("conversation-messages-updated", &updated_messages)
+    window.app_handle().emit("conversation-messages-updated", &updated_messages)
         .map_err(|e| format!("Failed to emit event: {}", e))?;
 
     Ok(())
@@ -3004,7 +3007,7 @@ pub async fn put_conversation(
         let conversation_id = input.conversation_id.clone();
         tauri::async_runtime::spawn(async move {
             if let Err(e) = crate::services::outbound_service::put_archive(&pool, &conversation_id, is_archived).await {
-                eprintln!("Done was not written to the provider: {}", e);
+                log::warn!("Done was not written to the provider: {}", e);
             }
         });
     }
@@ -3090,11 +3093,11 @@ pub async fn put_conversation(
     if get_current_conversation_id(pool).await?.as_deref() == Some(conversation.id.as_str()) {
         let mut current = conversation.clone();
         current.is_current = true;
-        window.emit("conversation-updated", &ConversationResponse { data: Some(current), is_loading: false })
+        window.app_handle().emit("conversation-updated", &ConversationResponse { data: Some(current), is_loading: false })
             .map_err(|e| format!("Failed to emit conversation event: {}", e))?;
     }
     let conversations = get_conversations(service.clone()).await?;
-    window.emit("conversations-updated", &conversations)
+    window.app_handle().emit("conversations-updated", &conversations)
         .map_err(|e| format!("Failed to emit conversations event: {}", e))?;
     Ok(conversation)
 }
@@ -3254,7 +3257,7 @@ pub async fn put_message(
     let message = message_service.row_to_message(row);
 
     let messages_response = get_current_messages(service.clone(), window.clone()).await?;
-    window.emit("messages-updated", &messages_response)
+    window.app_handle().emit("messages-updated", &messages_response)
         .map_err(|e| format!("Failed to emit messages update: {}", e))?;
 
     Ok(message)
@@ -3295,7 +3298,7 @@ pub async fn delete_message(
 
     crate::services::action_service::on_deleted(window.app_handle().clone(), input.message_id.clone());
     let messages_response = get_current_messages(service.clone(), window.clone()).await?;
-    window.emit("messages-updated", &messages_response)
+    window.app_handle().emit("messages-updated", &messages_response)
         .map_err(|e| format!("Failed to emit messages update: {}", e))?;
 
     Ok(())
@@ -3419,7 +3422,7 @@ pub async fn post_bookmark(
     .await
     .map_err(|e| format!("Failed to bookmark message: {}", e))?;
     if let Err(e) = crate::services::outbound_service::put_flag(pool, &input.message_id, true).await {
-        eprintln!("The flag was not set on the provider: {}", e);
+        log::warn!("The flag was not set on the provider: {}", e);
     }
 
     Ok(())
@@ -3442,7 +3445,7 @@ pub async fn delete_bookmark(
         .await
         .map_err(|e| format!("Failed to unbookmark message: {}", e))?;
     if let Err(e) = crate::services::outbound_service::put_flag(pool, &input.message_id, false).await {
-        eprintln!("The flag was not cleared on the provider: {}", e);
+        log::warn!("The flag was not cleared on the provider: {}", e);
     }
 
     Ok(())
@@ -3530,7 +3533,7 @@ pub async fn put_message_unread(
         .await
         .map_err(|e| format!("Failed to mark messages unread: {}", e))?;
     if let Err(e) = crate::services::outbound_service::mark_read(pool, &marked, false).await {
-        eprintln!("Unread state not sent to the provider: {}", e);
+        log::warn!("Unread state not sent to the provider: {}", e);
     }
 
     let unread_count: i64 = sqlx::query("SELECT COUNT(*) as count FROM message WHERE conversation_id = ?1 AND is_read = 0")
@@ -3549,7 +3552,7 @@ pub async fn put_message_unread(
         .map_err(|e| format!("Failed to update unread count: {}", e))?;
 
     let messages_response = get_current_messages(service.clone(), window.clone()).await?;
-    window.emit("messages-updated", &messages_response)
+    window.app_handle().emit("messages-updated", &messages_response)
         .map_err(|e| format!("Failed to emit messages update: {}", e))?;
 
     Ok(())
@@ -3586,11 +3589,11 @@ pub async fn put_conversation_read(
         .await
         .map_err(|e| format!("Failed to update unread count: {}", e))?;
     if let Err(e) = crate::services::outbound_service::mark_read(pool, &unread, true).await {
-        eprintln!("Read state not sent to the provider: {}", e);
+        log::warn!("Read state not sent to the provider: {}", e);
     }
 
     let messages_response = get_current_messages(service.clone(), window.clone()).await?;
-    window.emit("messages-updated", &messages_response)
+    window.app_handle().emit("messages-updated", &messages_response)
         .map_err(|e| format!("Failed to emit messages update: {}", e))?;
 
     Ok(())
@@ -3854,11 +3857,11 @@ pub async fn put_user_status(
                     Ok(true) if input.provider_id.is_some() => Provider::put_last_used(pool, &provider.id).await?,
                     Ok(_) => {}
                     Err(e) if input.provider_id.is_some() => return Err(format!("Status not set on {}: {}", provider.name, e)),
-                    Err(e) => eprintln!("Status not set on {}: {}", provider.name, e),
+                    Err(e) => log::warn!("Status not set on {}: {}", provider.name, e),
                 }
             }
             Err(e) if input.provider_id.is_some() => return Err(e),
-            Err(e) => eprintln!("Status not set on {}: {}", provider_id, e),
+            Err(e) => log::warn!("Status not set on {}: {}", provider_id, e),
         }
     }
 
@@ -3936,10 +3939,10 @@ pub async fn delete_tag(service: State<'_, ChatnipService>, tag_id: String) -> R
 }
 
 async fn emit_object_tags(service: &State<'_, ChatnipService>, window: &Window, object_type: &str) -> Result<(), String> {
-    window.emit("object-tags-updated", object_type).map_err(|e| format!("Failed to emit tags update: {}", e))?;
+    window.app_handle().emit("object-tags-updated", object_type).map_err(|e| format!("Failed to emit tags update: {}", e))?;
     if [crate::models::tag::OBJECT_CONVERSATION, crate::models::tag::OBJECT_PERSON, crate::models::tag::OBJECT_IDENTITY].contains(&object_type) {
         let conversations = get_conversations(service.clone()).await?;
-        window.emit("conversations-updated", &conversations).map_err(|e| format!("Failed to emit conversations update: {}", e))?;
+        window.app_handle().emit("conversations-updated", &conversations).map_err(|e| format!("Failed to emit conversations update: {}", e))?;
     }
     Ok(())
 }
@@ -4003,6 +4006,9 @@ pub async fn get_assistant_runs(service: State<'_, ChatnipService>, limit: Optio
 #[tauri::command]
 pub async fn get_events(service: State<'_, ChatnipService>, input: crate::models::EventRangeInput) -> Result<Vec<crate::models::Event>, String> {
     let profile_id = get_current_profile_id(service.db()).await?;
+    if let Err(e) = crate::services::calendar_service::sync_beyond_window(service.db(), &profile_id, &input.start, &input.end).await {
+        log::warn!("Events outside the synced window were not fetched: {}", e);
+    }
     crate::services::calendar_service::merged_between(service.db(), &profile_id, &input.start, &input.end, input.include_dismissed.unwrap_or(false)).await
 }
 
@@ -4020,8 +4026,8 @@ pub async fn post_event(service: State<'_, ChatnipService>, window: Window, inpu
         let pool = pool.clone();
         Box::pin(async move { crate::services::connection_service::connected(&pool, &provider_id).await })
     };
-    let (events, failures) = crate::services::calendar_service::post_to_targets(service.db(), &profile_id, &input.draft, &input.targets, input.online_meeting, connect).await?;
-    window.emit("events-updated", events.len()).map_err(|e| format!("Failed to emit events update: {}", e))?;
+    let (events, failures) = crate::services::calendar_service::post_to_targets(service.db(), &profile_id, &input.draft, &input.targets, input.online_meeting, input.conversation_id.as_deref(), connect).await?;
+    window.app_handle().emit("events-updated", events.len()).map_err(|e| format!("Failed to emit events update: {}", e))?;
     Ok(crate::models::PostEventResult { events, failures })
 }
 
@@ -4039,7 +4045,7 @@ pub async fn put_calendar(service: State<'_, ChatnipService>, window: Window, ca
         return Err("That calendar belongs to another profile".to_string());
     }
     let calendar = crate::models::calendar::Calendar::put_enabled(service.db(), &calendar_id, enabled).await?;
-    window.emit("events-updated", &calendar.id).map_err(|e| format!("Failed to emit events update: {}", e))?;
+    window.app_handle().emit("events-updated", &calendar.id).map_err(|e| format!("Failed to emit events update: {}", e))?;
     Ok(calendar)
 }
 
@@ -4050,27 +4056,55 @@ pub async fn put_event_merge(service: State<'_, ChatnipService>, window: Window,
     } else {
         crate::services::calendar_service::unmerge(service.db(), &event_ids).await?;
     }
-    window.emit("events-updated", event_ids.len()).map_err(|e| format!("Failed to emit events update: {}", e))
+    window.app_handle().emit("events-updated", event_ids.len()).map_err(|e| format!("Failed to emit events update: {}", e))
 }
 
 #[tauri::command]
 pub async fn put_event(service: State<'_, ChatnipService>, window: Window, input: crate::models::PutEventInput) -> Result<crate::models::Event, String> {
-    let event = crate::models::Event::put(service.db(), &input.event_id, input.draft.as_ref(), input.status.as_deref()).await?;
-    window.emit("events-updated", &event).map_err(|e| format!("Failed to emit events update: {}", e))?;
+    let scope = input.scope.clone().unwrap_or_else(|| crate::services::calendar_service::SCOPE_THIS.to_string());
+    let event = match &input.draft {
+        Some(draft) => {
+            let changed = crate::services::calendar_service::put_draft(service.db(), &input.event_id, draft, &scope).await?;
+            match input.status.as_deref() {
+                Some(status) => crate::models::Event::put(service.db(), &changed.id, None, Some(status)).await?,
+                None => changed,
+            }
+        }
+        None => crate::models::Event::put(service.db(), &input.event_id, None, input.status.as_deref()).await?,
+    };
+    window.app_handle().emit("events-updated", &event).map_err(|e| format!("Failed to emit events update: {}", e))?;
     Ok(event)
 }
 
 #[tauri::command]
-pub async fn put_event_response(service: State<'_, ChatnipService>, window: Window, event_id: String, response: String) -> Result<crate::models::Event, String> {
-    let event = crate::services::calendar_service::put_response(service.db(), &event_id, &response).await?;
-    window.emit("events-updated", &event).map_err(|e| format!("Failed to emit events update: {}", e))?;
+pub async fn put_event_response(service: State<'_, ChatnipService>, window: Window, event_id: String, response: String, comment: Option<String>, proposed_start: Option<String>, proposed_end: Option<String>) -> Result<crate::models::Event, String> {
+    let proposed = match (proposed_start.as_deref(), proposed_end.as_deref()) {
+        (Some(start), Some(end)) => Some((
+            chrono::DateTime::parse_from_rfc3339(start).map_err(|_| format!("{} is not a valid start time", start))?.with_timezone(&Utc),
+            chrono::DateTime::parse_from_rfc3339(end).map_err(|_| format!("{} is not a valid end time", end))?.with_timezone(&Utc),
+        )),
+        _ => None,
+    };
+    let event = crate::services::calendar_service::put_response(service.db(), &event_id, &response, comment.as_deref(), proposed).await?;
+    window.app_handle().emit("events-updated", &event).map_err(|e| format!("Failed to emit events update: {}", e))?;
     Ok(event)
 }
 
 #[tauri::command]
-pub async fn delete_event(service: State<'_, ChatnipService>, window: Window, event_id: String) -> Result<(), String> {
-    crate::models::Event::delete(service.db(), &event_id).await?;
-    window.emit("events-updated", &event_id).map_err(|e| format!("Failed to emit events update: {}", e))
+pub async fn delete_event(service: State<'_, ChatnipService>, window: Window, event_id: String, scope: Option<String>) -> Result<(), String> {
+    crate::services::calendar_service::delete(service.db(), &event_id, scope.as_deref().unwrap_or(crate::services::calendar_service::SCOPE_THIS)).await?;
+    window.app_handle().emit("events-updated", &event_id).map_err(|e| format!("Failed to emit events update: {}", e))
+}
+
+#[tauri::command]
+pub async fn get_free_busy(service: State<'_, ChatnipService>, input: crate::models::FreeBusyInput) -> Result<Vec<crate::models::FreeBusy>, String> {
+    let profile_id = get_current_profile_id(service.db()).await?;
+    crate::services::calendar_service::free_busy(service.db(), &profile_id, &input.emails, &input.start, &input.end).await
+}
+
+#[tauri::command]
+pub async fn post_event_draft(service: State<'_, ChatnipService>, text: String) -> Result<Vec<crate::models::event::EventDraft>, String> {
+    crate::services::calendar_service::drafts_from_text(service.db(), text.trim()).await
 }
 
 #[tauri::command]

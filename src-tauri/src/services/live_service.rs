@@ -75,7 +75,7 @@ pub fn spawn_live(app: AppHandle) {
                             }
                         }
                     }
-                    Err(e) => eprintln!("{}", e),
+                    Err(e) => log::warn!("{}", e),
                 }
             }
             tokio::time::sleep(Duration::from_secs(LOOP_TICK_SECONDS)).await;
@@ -99,7 +99,7 @@ async fn run(app: AppHandle, provider_id: String) {
             Ok(false) => return,
             Ok(true) => backoff = BACKOFF_FIRST_SECONDS,
             Err(e) => {
-                eprintln!("Live updates of {} stopped: {}", provider_id, e);
+                log::warn!("Live updates of {} stopped: {}", provider_id, e);
                 backoff = (backoff * 2).min(BACKOFF_MAX_SECONDS);
             }
         }
@@ -121,7 +121,7 @@ async fn listen(app: &AppHandle, pool: &Pool<Sqlite>, provider_id: &str) -> Resu
     let listener = tokio::spawn(async move { listener_impl.get_live(&auth, tx).await });
     put_connected(provider_id, true);
     if let Err(e) = crate::services::connection_service::sync_provider(app, pool, provider_id).await {
-        eprintln!("Catching up {} failed: {}", provider_id, e);
+        log::warn!("Catching up {} failed: {}", provider_id, e);
     }
     while let Some(event) = rx.recv().await {
         let window = app.get_webview_window("main");
@@ -134,11 +134,11 @@ async fn listen(app: &AppHandle, pool: &Pool<Sqlite>, provider_id: &str) -> Resu
         match outcome {
             Ok(true) => {
                 if let Err(e) = crate::services::connection_service::sync_provider(app, pool, provider_id).await {
-                    eprintln!("Syncing {} after a new conversation failed: {}", provider_id, e);
+                    log::warn!("Syncing {} after a new conversation failed: {}", provider_id, e);
                 }
             }
             Ok(false) => {}
-            Err(e) => eprintln!("A live change of {} was not stored: {}", provider_id, e),
+            Err(e) => log::warn!("A live change of {} was not stored: {}", provider_id, e),
         }
         if crate::services::security_service::is_locked() {
             listener.abort();

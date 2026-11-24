@@ -1,12 +1,12 @@
 use crate::models::inbox::{Inbox, PostInboxInput, PutInboxInput, PutInboxMembersInput};
 use crate::ChatnipService;
-use tauri::{Emitter, State, Window};
+use tauri::{Emitter, Manager, State, Window};
 
 async fn emit_inboxes(service: &ChatnipService, window: &Window) -> Result<Vec<Inbox>, String> {
     let profile = crate::models::Profile::get_active_id(service.db()).await?;
     Inbox::ensure_defaults(service.db(), &profile).await?;
     let inboxes = Inbox::all(service.db(), &profile).await?;
-    window.emit("inboxes-updated", &inboxes).map_err(|e| format!("Failed to emit inboxes: {}", e))?;
+    window.app_handle().emit("inboxes-updated", &inboxes).map_err(|e| format!("Failed to emit inboxes: {}", e))?;
     Ok(inboxes)
 }
 
@@ -65,6 +65,6 @@ pub async fn put_sidebar_layout(service: State<'_, ChatnipService>, window: Wind
     let profile = crate::models::Profile::get_active_id(service.db()).await?;
     crate::models::sidebar::SidebarLayout::put(service.db(), &profile, &layout).await?;
     let saved = crate::models::sidebar::SidebarLayout::get(service.db(), &profile).await?;
-    window.emit("sidebar-layout-updated", &saved).map_err(|e| format!("Failed to emit the sidebar layout: {}", e))?;
+    window.app_handle().emit("sidebar-layout-updated", &saved).map_err(|e| format!("Failed to emit the sidebar layout: {}", e))?;
     Ok(saved)
 }

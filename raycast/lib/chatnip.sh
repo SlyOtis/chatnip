@@ -1,4 +1,4 @@
-CHATNIP_BIN=$(command -v chatnip || echo /Applications/Chatnip.app/Contents/MacOS/chatnip)
+CHATNIP_BIN=$(command -v cnip || echo "$HOME/.local/bin/cnip")
 
 cn() {
   local out code
@@ -8,7 +8,7 @@ cn() {
     0) printf '%s' "$out" ;;
     3) echo "The network refused the request" >&2; exit 3 ;;
     4) echo "Chatnip is locked or the account is not connected" >&2; exit 4 ;;
-    *) echo "chatnip $1 $2 failed with exit $code" >&2; exit "$code" ;;
+    *) echo "cnip $1 $2 failed with exit $code" >&2; exit "$code" ;;
   esac
 }
 

@@ -3,8 +3,7 @@
   import {  } from '$lib/tauri/conversations'
   import Icon from '@iconify/svelte'
   import { goto } from '$app/navigation'
-  import { untrack } from 'svelte'
-  import { modalsClose } from '$lib/modals'
+  import { onMount, untrack } from 'svelte'
   import { anchored, boxOf } from '$lib/popover'
   import { api, providersStore, usersStore } from '$lib/tauri'
   import type { Message, Provider, User } from '$lib/tauri/types'
@@ -12,15 +11,28 @@
   import { Button, Segmented, Sheet } from '$lib/components/ui'
   import { t } from '$lib/i18n.svelte'
 
-
   interface Props {
-    message: Message
+    message_id: string
     conversation_id: string
+    onclose: () => void
   }
 
-  let { message, conversation_id }: Props = $props()
+  let { message_id, conversation_id, onclose }: Props = $props()
 
-  let conversationName = $state(t('modals.discuss.defaultName', { subject: extractSubject(message) }))
+  let message = $state<Message | null>(null)
+  let conversationName = $state('')
+
+  onMount(() => {
+    api
+      .getConversationMessages([conversation_id])
+      .then((loaded) => {
+        const found = loaded.find((m) => m.id === message_id) ?? null
+        message = found
+        if (found) conversationName = t('modals.discuss.defaultName', { subject: extractSubject(found) })
+        else error = t('modals.discuss.failed')
+      })
+      .catch((e) => (error = String(e)))
+  })
   let selectedProviderId = $state('')
   let selectedUsers = $state<User[]>([])
   let userSearchQuery = $state('')
@@ -81,6 +93,7 @@
   }
 
   async function handleCreate() {
+    if (!message) return
     if (!selectedProvider) {
       error = t('modals.discuss.selectProvider')
       return
@@ -102,7 +115,6 @@
       const subject = extractSubject(message)
       const emailContent = t('modals.discuss.content', { subject, sender: message.sender_name || t('common.unknown'), content: message.content || '' })
       await api.postMessage({ conversation_id: newConversation.id, content: emailContent, provider_id: selectedProvider.id })
-      modalsClose()
       await api.putCurrentConversation(newConversation.id)
       await goto(conversationHref(newConversation.id))
     } catch (e: any) {
@@ -116,7 +128,7 @@
   const key = 'w-12 shrink-0 font-mono text-[11px] text-ink-3'
 </script>
 
-<Sheet label={t('modals.discuss.label')} width="40rem" onclose={modalsClose}>
+<Sheet label={t('modals.discuss.label')} width="40rem" onclose={onclose}>
   <div class="px-5 pb-3 pt-5">
     <h2 class="text-[15px] font-semibold tracking-tight text-ink">{t('modals.discuss.title')}</h2>
     <p class="mt-0.5 text-[13.5px] text-ink-3">{t('modals.discuss.description')}</p>
@@ -163,18 +175,20 @@
       </div>
     </div>
 
-    <div class="mt-4 border-l-2 border-line pl-3">
-      <div class="text-[14px] font-medium text-ink">{extractSubject(message)}</div>
-      <div class="text-[13px] text-ink-3">{message.sender_name || t('common.unknown')}</div>
-      <div class="mt-1 line-clamp-4 whitespace-pre-line text-[13px] text-ink-2">{formatEmailPreview(message)}</div>
-    </div>
+    {#if message}
+      <div class="mt-4 border-l-2 border-line pl-3">
+        <div class="text-[14px] font-medium text-ink">{extractSubject(message)}</div>
+        <div class="text-[13px] text-ink-3">{message.sender_name || t('common.unknown')}</div>
+        <div class="mt-1 line-clamp-4 whitespace-pre-line text-[13px] text-ink-2">{formatEmailPreview(message)}</div>
+      </div>
+    {/if}
 
     {#if error}
       <p class="mt-3 text-[13px] text-error-500">{error}</p>
     {/if}
   </div>
   {#snippet footer()}
-    <Button class="ml-auto" onclick={modalsClose}>{t('common.cancel')}</Button>
-    <Button variant="primary" icon="lucide:messages-square" busy={isCreating} disabled={chatProviders.length === 0} onclick={handleCreate}>{t('modals.discuss.start')}</Button>
+    <Button class="ml-auto" onclick={onclose}>{t('common.cancel')}</Button>
+    <Button variant="primary" icon="lucide:messages-square" busy={isCreating} disabled={chatProviders.length === 0 || !message} onclick={handleCreate}>{t('modals.discuss.start')}</Button>
   {/snippet}
 </Sheet>

@@ -10,32 +10,32 @@ vi.mock('$lib/icons', () => ({
 
 afterEach(() => cleanup())
 
+const inDialog = new Map<string, unknown>([['dialog', true]])
+
 function reset() {
   return screen.queryByRole('button', { name: t('app.iconPicker.useDefault') })
 }
 
 describe('IconPicker reset entry', () => {
   it('shows when a custom icon is set and a fallback exists', () => {
-    render(IconPicker, { value: 'lucide:star', fallback: 'lucide:folder', onpick: () => {}, onclose: () => {} })
+    render(IconPicker, { props: { value: 'lucide:star', fallback: 'lucide:folder', onclose: () => {} }, context: inDialog })
     expect(reset()).toBeInTheDocument()
   })
 
   it('hides when no custom icon is set', () => {
-    render(IconPicker, { value: null, fallback: 'lucide:folder', onpick: () => {}, onclose: () => {} })
+    render(IconPicker, { props: { value: null, fallback: 'lucide:folder', onclose: () => {} }, context: inDialog })
     expect(reset()).toBeNull()
   })
 
   it('hides when there is no fallback', () => {
-    render(IconPicker, { value: 'lucide:star', onpick: () => {}, onclose: () => {} })
+    render(IconPicker, { props: { value: 'lucide:star', onclose: () => {} }, context: inDialog })
     expect(reset()).toBeNull()
   })
 
-  it('picks null and closes', async () => {
-    const onpick = vi.fn()
-    const onclose = vi.fn()
-    render(IconPicker, { value: 'lucide:star', fallback: 'lucide:folder', onpick, onclose })
+  it('answers null for the reset entry', async () => {
+    const onresult = vi.fn()
+    render(IconPicker, { props: { value: 'lucide:star', fallback: 'lucide:folder', onresult, onclose: () => {} }, context: inDialog })
     await fireEvent.click(reset()!)
-    expect(onpick).toHaveBeenCalledWith(null)
-    expect(onclose).toHaveBeenCalled()
+    expect(onresult).toHaveBeenCalledWith({ value: null })
   })
 })

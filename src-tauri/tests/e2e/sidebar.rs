@@ -86,7 +86,8 @@ async fn every_seeded_entry_is_in_the_sidebar_and_cases_stay_hidden() {
     let layout = app.engine("get_sidebar_layout", json!({})).await.unwrap();
     assert!(layout.to_string().contains("\"cases\""), "the seeded layout should still carry cases");
     assert!(!app.exists(&entry("cases")).await, "cases are switched off but show in the sidebar");
-    assert!(app.exists(&tid("rail-settings")).await);
+    assert!(app.exists(&tid("rail-account-profile")).await);
+    assert!(!app.exists(&tid("rail-settings")).await, "settings is reached through the account, not its own row");
 }
 
 #[tokio::test]
@@ -109,7 +110,7 @@ async fn views_select_their_row_and_pages_navigate() {
         app.wait_url(href).await;
         app.wait(&format!("{} to be current", page), &format!("document.querySelector({}).getAttribute('aria-current') === 'page'", js_string(&entry(page)))).await;
     }
-    app.click(&tid("rail-settings")).await;
+    app.click(&tid("rail-account-profile")).await;
     app.wait_url("/main/profile").await;
     app.click(&open_entry("done")).await;
     app.wait_url("/main/conversation").await;

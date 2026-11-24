@@ -136,7 +136,28 @@ pub async fn allowed() -> bool {
     APP.get().and_then(|app| app.notification().permission_state().ok()).is_some_and(|state| state == tauri_plugin_notification::PermissionState::Granted)
 }
 
-pub fn put(id: &str, title: &str, body: &str) {
+pub const KIND_MESSAGES: &str = "messages";
+pub const KIND_MENTIONS: &str = "mentions";
+pub const KIND_MAIL: &str = "mail";
+pub const KIND_CALENDAR: &str = "calendar";
+pub const KIND_REMINDERS: &str = "reminders";
+pub const KIND_SENDS: &str = "sends";
+pub const KIND_SYNC: &str = "sync";
+pub const KINDS: [&str; 7] = [KIND_MESSAGES, KIND_MENTIONS, KIND_MAIL, KIND_CALENDAR, KIND_REMINDERS, KIND_SENDS, KIND_SYNC];
+
+pub async fn allowed_kind(pool: &sqlx::Pool<sqlx::Sqlite>, kind: &str) -> bool {
+    use crate::models::{app_setting, AppSetting};
+    AppSetting::get_bool(pool, app_setting::NOTIFICATIONS_ENABLED).await.unwrap_or(true) && AppSetting::get_bool(pool, &format!("{}{}", app_setting::NOTIFICATIONS_PREFIX, kind)).await.unwrap_or(true)
+}
+
+pub async fn put(pool: &sqlx::Pool<sqlx::Sqlite>, kind: &str, id: &str, title: &str, body: &str) {
+    if !allowed_kind(pool, kind).await {
+        return;
+    }
+    show(id, title, body);
+}
+
+fn show(id: &str, title: &str, body: &str) {
     #[cfg(target_os = "macos")]
     if bundled() {
         center::put(id, title, body);
@@ -145,7 +166,7 @@ pub fn put(id: &str, title: &str, body: &str) {
     let _ = id;
     if let Some(app) = APP.get() {
         if let Err(e) = app.notification().builder().title(title).body(body).show() {
-            eprintln!("Notification not shown: {}", e);
+            log::warn!("Notification not shown: {}", e);
         }
     }
 }
@@ -170,7 +191,7 @@ pub async fn put_messages(app: &AppHandle, pool: &sqlx::Pool<sqlx::Sqlite>, conv
     use sqlx::Row;
     use tauri::Manager;
     let Some(profile) = crate::models::Profile::get_active(pool).await? else { return Ok(()) };
-    let Some(row) = sqlx::query("SELECT name, is_muted, snoozed_until, notification_level FROM conversation WHERE id = ?1").bind(conversation_id).fetch_optional(pool).await.map_err(|e| format!("Failed to read the conversation: {}", e))? else {
+    let Some(row) = sqlx::query("SELECT name, type, is_muted, snoozed_until, notification_level FROM conversation WHERE id = ?1").bind(conversation_id).fetch_optional(pool).await.map_err(|e| format!("Failed to read the conversation: {}", e))? else {
         return Ok(());
     };
     let level: String = row.try_get("notification_level").unwrap_or_else(|_| "all".to_string());
@@ -190,6 +211,7 @@ pub async fn put_messages(app: &AppHandle, pool: &sqlx::Pool<sqlx::Sqlite>, conv
         handles.extend(ids);
     }
     let name: String = row.try_get("name").unwrap_or_default();
+    let conversation_type: String = row.try_get("type").unwrap_or_default();
     let floor = (chrono::Utc::now() - chrono::Duration::minutes(FRESH_MINUTES)).to_rfc3339();
     for id in message_ids {
         let Some(message) = sqlx::query("SELECT sender_id, sender_name, content, content_type, metadata, timestamp FROM message WHERE id = ?1 AND timestamp >= ?2 AND deleted_datetime IS NULL").bind(id).bind(&floor).fetch_optional(pool).await.map_err(|e| format!("Failed to read the message: {}", e))? else {
@@ -200,7 +222,12 @@ pub async fn put_messages(app: &AppHandle, pool: &sqlx::Pool<sqlx::Sqlite>, conv
             continue;
         }
         let metadata: serde_json::Value = message.try_get::<Option<String>, _>("metadata").ok().flatten().and_then(|m| serde_json::from_str(&m).ok()).unwrap_or_default();
-        if level == "mentions" && !mentions_me(&metadata, &handles) {
+        let mentioned = mentions_me(&metadata, &handles);
+        if level == "mentions" && !mentioned {
+            continue;
+        }
+        let kind = if mentioned { KIND_MENTIONS } else if conversation_type == "email" { KIND_MAIL } else { KIND_MESSAGES };
+        if !allowed_kind(pool, kind).await {
             continue;
         }
         if !allowed().await {
@@ -211,7 +238,7 @@ pub async fn put_messages(app: &AppHandle, pool: &sqlx::Pool<sqlx::Sqlite>, conv
         let text = crate::utils::text_extraction::generate_summary(&crate::utils::text_extraction::extract_text_from_content(&content, &content_type), 160);
         let from: String = message.try_get("sender_name").unwrap_or_default();
         let title = if name.is_empty() || name == from { from.clone() } else { format!("{} in {}", from, name) };
-        put(&format!("{}{}:{}", MESSAGE_PREFIX, conversation_id, id), &title, &text);
+        show(&format!("{}{}:{}", MESSAGE_PREFIX, conversation_id, id), &title, &text);
     }
     Ok(())
 }

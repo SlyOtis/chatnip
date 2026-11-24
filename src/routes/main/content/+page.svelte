@@ -5,10 +5,12 @@
   import { api, providersStore } from '$lib/tauri'
   import type { ContentGroup, ContentItem, ContentSort, ContentTag, ContentTemplateKind, GifResult } from '$lib/tauri/types'
   import { CONTENT_KINDS, TEMPLATE_KINDS, contentSections, gifSrc, isVisual, kindIcon, placementIndex, readFileAsBase64, type ContentSection } from '$lib/media'
-  import { Button, Field, IconButton, MenuItem, PaneGrid, Segmented, Select, Sheet, SplitButton } from '$lib/components/ui'
+  import { Button, Field, IconButton, MenuItem, PaneGrid, Segmented, Select, SplitButton } from '$lib/components/ui'
   import ContentTile from '$lib/components/content/ContentTile.svelte'
   import ContentDetail from '$lib/components/content/ContentDetail.svelte'
-  import GroupEditor from '$lib/components/settings/GroupEditor.svelte'
+  import type { ContentImportResult } from '$lib/components/content/ContentImport.svelte'
+  import { openDialog } from '$lib/dialog'
+  import { openGroupEditor } from '$lib/tauri/groups'
   import { t, type MessageKey } from '$lib/i18n.svelte'
 
   const SORTS: { value: ContentSort; label: MessageKey }[] = [
@@ -30,8 +32,6 @@
   let query = $state('')
   let sort = $state<ContentSort>('used')
   let favouritesOnly = $state(false)
-  let importing = $state(false)
-  let importUrl = $state('')
   let importBusy = $state(false)
   let selected = $state<string[]>([])
   let openId = $state<string | null>(null)
@@ -44,7 +44,6 @@
   let bulkGroup = $state('')
   let savingRemote = $state<string[]>([])
   let fileInput = $state<HTMLInputElement>()
-  let editing = $state<{ group: ContentGroup | null; parentId: string | null } | null>(null)
   let dragging = $state<{ ids: string[]; from: string | null } | { group: string } | null>(null)
   let dropAt = $state<string | null>(null)
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -144,18 +143,15 @@
   }
 
   async function importFromUrl() {
-    const url = importUrl.trim()
-    if (!/^https?:\/\//i.test(url)) return
-    importBusy = true
-    try {
-      merge([await api.postContentFromUrl(url)])
-      importing = false
-      importUrl = ''
-    } catch (error) {
-      failure = String(error)
-    } finally {
-      importBusy = false
-    }
+    const result = await openDialog<ContentImportResult>('content-import', {}, { width: 448, height: 220, label: t('content.importUrl') })
+    if (result) merge([result.item])
+  }
+
+  async function editGroup(group: ContentGroup | null, parentId: string | null) {
+    const result = await openGroupEditor('content', group?.id ?? null, parentId)
+    if (!result) return
+    if ('newGroup' in result) return editGroup(null, result.newGroup)
+    await syncMembership()
   }
 
   async function uploadFiles(files: File[]) {
@@ -368,10 +364,10 @@
         <div class="ml-auto flex items-center gap-1">
           <Segmented testid="content-sort" label={t('content.sort.label')} size="sm" value={sort} options={sortOptions} onchange={chooseSort} />
           <IconButton testid="content-favourites" icon="lucide:heart" label={favouritesOnly ? t('content.favouritesAll') : t('content.favouritesOnly')} active={favouritesOnly} tone="signal" size="sm" onclick={() => (favouritesOnly = !favouritesOnly)} />
-          <IconButton testid="content-new-group" icon="lucide:folder-plus" label={t('content.group.new')} size="sm" onclick={() => (editing = { group: null, parentId: null })} />
+          <IconButton testid="content-new-group" icon="lucide:folder-plus" label={t('content.group.new')} size="sm" onclick={() => editGroup(null, null)} />
           <SplitButton testid="content-upload" label={t('common.upload')} menuLabel={t('content.addMore')} busy={uploading > 0 || importBusy} onclick={() => fileInput?.click()}>
             {#snippet menu(close)}
-              <MenuItem testid="content-import-url" icon="lucide:link" onclick={() => { close(); importing = true }}>{t('content.importUrl')}</MenuItem>
+              <MenuItem testid="content-import-url" icon="lucide:link" onclick={() => { close(); importFromUrl() }}>{t('content.importUrl')}</MenuItem>
               <div class="menu-sep"></div>
               {#each TEMPLATE_KINDS as kind (kind)}
                 <MenuItem testid="content-create-{kind}" icon={kindIcon(kind)} onclick={() => { close(); createTemplate(kind) }}>{t(CREATE_LABELS[kind])}</MenuItem>
@@ -465,7 +461,7 @@
               oncontextmenu={(e) => {
                 if (!group) return
                 e.preventDefault()
-                editing = { group, parentId: group.parent_id }
+                editGroup(group, group.parent_id)
               }}
               ondragover={(e) => {
                 if (!target) return
@@ -494,7 +490,7 @@
                 <span class="ml-auto flex items-center opacity-0 group-hover/head:opacity-100 focus-within:opacity-100">
                   <IconButton testid="content-section-up" icon="lucide:arrow-up" label={t('content.group.up')} size="sm" onclick={() => moveGroup(group, -1)} />
                   <IconButton testid="content-section-down" icon="lucide:arrow-down" label={t('content.group.down')} size="sm" onclick={() => moveGroup(group, 1)} />
-                  <IconButton testid="content-section-more" icon="lucide:ellipsis" label={t('app.rail.moreFor', { name: group.name })} size="sm" onclick={() => (editing = { group, parentId: group.parent_id })} />
+                  <IconButton testid="content-section-more" icon="lucide:ellipsis" label={t('app.rail.moreFor', { name: group.name })} size="sm" onclick={() => editGroup(group, group.parent_id)} />
                 </span>
               {/if}
             </header>
@@ -523,35 +519,3 @@
   {/snippet}
 </PaneGrid>
 
-{#if importing}
-  <Sheet testid="content-import" label={t('content.importUrl')} width="28rem" onclose={() => (importing = false)}>
-    <form class="flex flex-col gap-3 p-4" onsubmit={(e) => { e.preventDefault(); importFromUrl() }}>
-      <p class="text-[14px] font-medium text-ink">{t('content.importTitle')}</p>
-      <Field data-testid="content-import-field" bind:value={importUrl} placeholder={t('content.importPlaceholder')} aria-label={t('content.importLabel')} />
-      <div class="flex justify-end gap-2">
-        <Button size="sm" onclick={() => (importing = false)}>{t('common.cancel')}</Button>
-        <Button testid="content-import-submit" size="sm" variant="primary" type="submit" icon="lucide:download" busy={importBusy} disabled={!/^https?:\/\//i.test(importUrl.trim())}>{t('content.import')}</Button>
-      </div>
-    </form>
-  </Sheet>
-{/if}
-
-{#if editing}
-  {@const context = editing}
-  {#key context}
-    <GroupEditor
-      subject={{ scope: 'content', group: context.group, groups, tags }}
-      parentId={context.parentId}
-      onsaved={async () => {
-        editing = null
-        await syncMembership()
-      }}
-      oncancel={() => (editing = null)}
-      onnewgroup={(parentId) => (editing = { group: null, parentId })}
-      ondeleted={async () => {
-        editing = null
-        await syncMembership()
-      }}
-    />
-  {/key}
-{/if}

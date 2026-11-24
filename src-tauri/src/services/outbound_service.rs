@@ -723,7 +723,7 @@ pub async fn put_quit(pool: &Pool<Sqlite>, app_data: &Path, policy: &str) -> Res
     for held in OutboundHold::get_holds(pool, &[outbound_hold::STATUS_PENDING], None).await? {
         if policy == QUIT_SEND {
             if let Err(e) = post_hold_send(pool, app_data, &held.id).await {
-                eprintln!("Held email {} was not sent on quit: {}", held.id, e);
+                log::warn!("Held email {} was not sent on quit: {}", held.id, e);
             }
         } else {
             OutboundHold::put_status(pool, &held.id, &[outbound_hold::STATUS_PENDING], outbound_hold::STATUS_DRAFT, None, None).await?;
@@ -742,7 +742,7 @@ pub async fn get_resumed(pool: &Pool<Sqlite>, app_data: &Path, now: DateTime<Utc
     for held in OutboundHold::get_due(pool, now).await? {
         if policy == QUIT_SEND {
             if let Err(e) = post_hold_send(pool, app_data, &held.id).await {
-                eprintln!("Held email {} was not sent after the restart: {}", held.id, e);
+                log::warn!("Held email {} was not sent after the restart: {}", held.id, e);
             }
         } else {
             OutboundHold::put_status(pool, &held.id, &[outbound_hold::STATUS_PENDING], outbound_hold::STATUS_DRAFT, None, None).await?;
@@ -765,10 +765,10 @@ async fn refresh(app: &AppHandle) {
     let Some(window) = app.get_webview_window("main").map(|w| w.as_ref().window()) else { return };
     let service = app.state::<crate::ChatnipService>();
     if let Ok(messages) = crate::commands::get_current_messages(service.clone(), window.clone()).await {
-        window.emit("messages-updated", &messages).ok();
+        window.app_handle().emit("messages-updated", &messages).ok();
     }
     if let Ok(conversations) = crate::commands::get_conversations(service).await {
-        window.emit("conversations-updated", &conversations).ok();
+        window.app_handle().emit("conversations-updated", &conversations).ok();
     }
 }
 
@@ -777,7 +777,7 @@ async fn draft_notice(app: &AppHandle, pool: &Pool<Sqlite>, held: &OutboundHold)
         return;
     }
     let template = AppSetting::get_value(pool, app_setting::MAIL_DRAFT_NOTICE).await.unwrap_or_default();
-    notification_service::put(&held.id, &title(app), &notice(&template, &held.subject, &held.recipient, 0));
+    notification_service::put(pool, notification_service::KIND_SENDS, &held.id, &title(app), &notice(&template, &held.subject, &held.recipient, 0)).await;
 }
 
 pub fn countdown(app: AppHandle, id: String) {
@@ -803,7 +803,7 @@ pub fn countdown(app: AppHandle, id: String) {
             }
             if shown && (first || live) {
                 let heading = if live { title(&app) } else { format!("{} · {}", title(&app), held.due().with_timezone(&chrono::Local).format("%H:%M:%S")) };
-                notification_service::put(&id, &heading, &notice(&template, &held.subject, &held.recipient, left));
+                notification_service::put(&pool, notification_service::KIND_SENDS, &id, &heading, &notice(&template, &held.subject, &held.recipient, left)).await;
             }
             first = false;
             let wait = (held.due() - now).num_milliseconds().clamp(50, 1000) as u64;
@@ -818,7 +818,7 @@ pub fn countdown(app: AppHandle, id: String) {
                 }
             }
             Err(e) => {
-                eprintln!("Held email {} was not sent: {}", id, e);
+                log::warn!("Held email {} was not sent: {}", id, e);
                 if let Ok(held) = OutboundHold::get(&pool, &id).await {
                     crate::services::history_service::record_failed_hold(&pool, Some(&app), &id, &held.conversation_id, &held.subject, &e).await.ok();
                 }
@@ -891,7 +891,7 @@ pub fn spawn_resume(app: AppHandle) {
                     }
                 }
             }
-            Err(e) => eprintln!("Held emails were not resumed: {}", e),
+            Err(e) => log::warn!("Held emails were not resumed: {}", e),
         }
     });
 }
@@ -912,7 +912,7 @@ pub fn quit(app: &AppHandle) {
                     }
                 }
             }
-            Err(e) => eprintln!("Held emails were not settled on quit: {}", e),
+            Err(e) => log::warn!("Held emails were not settled on quit: {}", e),
         }
     });
 }
@@ -1092,7 +1092,7 @@ pub async fn mark_read(pool: &Pool<Sqlite>, message_ids: &[String], read: bool) 
         let Some((provider_impl, auth, name)) = clients.get(&provider_id) else { continue };
         let Ok((message_route, external_id)) = route_for_message(pool, &message_id).await else { continue };
         if let Err(e) = provider_impl.mark_read(auth, &message_route.conversation_external_id, &external_id, read).await {
-            eprintln!("Read state for {} not sent to {}: {}", message_id, name, e);
+            log::warn!("Read state for {} not sent to {}: {}", message_id, name, e);
         }
     }
     Ok(())
@@ -1172,7 +1172,7 @@ pub async fn put_archive(pool: &Pool<Sqlite>, conversation_id: &str, archived: b
         match client.put_archive(auth, &route.conversation_external_id, &external_id, archived).await {
             Ok(true) => moved += 1,
             Ok(false) => {}
-            Err(e) => eprintln!("{} was not archived on {}: {}", id, route.provider.name, e),
+            Err(e) => log::warn!("{} was not archived on {}: {}", id, route.provider.name, e),
         }
     }
     Ok(moved)

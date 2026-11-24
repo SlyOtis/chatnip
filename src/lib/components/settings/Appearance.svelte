@@ -36,9 +36,7 @@
     type Motion,
     type Presence,
     type ScopedAppearance,
-    type ThemeOverride,
-    type Surface,
-    type Tint
+    type ThemeOverride
   } from '$lib/appearance'
   import { t, type MessageKey } from '$lib/i18n.svelte'
 
@@ -115,11 +113,6 @@
     { value: 'light', label: t('settings.appearance.light'), icon: 'lucide:sun' },
     { value: 'dark', label: t('settings.appearance.dark'), icon: 'lucide:moon' }
   ])
-  const tints = $derived([
-    { value: 'auto', label: t('settings.appearance.auto'), icon: 'lucide:sparkles' },
-    { value: 'light', label: t('settings.appearance.light'), icon: 'lucide:sun' },
-    { value: 'dark', label: t('settings.appearance.dark'), icon: 'lucide:moon' }
-  ])
   const intensities = $derived([
     { value: 'soft', label: t('settings.appearance.intensitySoft') },
     { value: 'normal', label: t('settings.appearance.intensityNormal') },
@@ -129,10 +122,6 @@
     { value: 'slow', label: t('settings.appearance.motionSlow') },
     { value: 'normal', label: t('settings.appearance.motionNormal') },
     { value: 'fast', label: t('settings.appearance.motionFast') }
-  ])
-  const surfaces = $derived([
-    { value: 'solid', label: t('settings.appearance.solid'), icon: 'lucide:square' },
-    { value: 'glass', label: t('settings.appearance.glass'), icon: 'lucide:layers' }
   ])
   const forms = $derived([
     { value: 'round', label: t('settings.appearance.avatarRound'), icon: 'lucide:circle' },
@@ -248,27 +237,6 @@
         <Segmented label={t('settings.appearance.intensity')} size="sm" value={effective.intensity} options={intensities} onchange={(v) => patch({ intensity: v as Intensity })} />
         <span>{t('settings.appearance.motion')}</span>
         <Segmented label={t('settings.appearance.motion')} size="sm" value={effective.motion} options={motions} onchange={(v) => patch({ motion: v as Motion })} />
-      </div>
-    {/if}
-  </div>
-
-  <div id={scope ? undefined : 'appearance.surface'} class="border-b border-line py-3">
-    <p class="mb-2 text-[13px] text-ink-3">{t('settings.appearance.surface')}</p>
-    <Segmented label={t('settings.appearance.surface')} size="sm" value={layer.surface ?? (scope ? '' : 'solid')} options={surfaces} onchange={(v) => patch({ surface: v as Surface })} />
-    <p class="mt-1.5 text-[12px] text-ink-3">{scope ? t('settings.appearance.surfaceHintScoped') : t('settings.appearance.surfaceHint')}</p>
-  </div>
-
-  <div id={scope ? undefined : 'appearance.frost'} class="border-b border-line py-3">
-    <p class="mb-2 text-[13px] text-ink-3">{t('settings.appearance.frost')}</p>
-    <Segmented label={t('settings.appearance.frostTint')} size="sm" value={layer.tint ?? (scope ? '' : 'auto')} options={tints} onchange={(v) => patch({ tint: v as Tint })} />
-    {#if !scope}
-      <div class="mt-3 grid grid-cols-[auto_minmax(0,1fr)_3ch] items-center gap-x-3 gap-y-2 text-[12.5px] text-ink-3">
-        <label for="appearance-blur">{t('settings.appearance.blur')}</label>
-        <input id="appearance-blur" type="range" min="0" max="40" step="1" class="accent-[var(--accent)]" value={effective.blur} onchange={(e) => patch({ blur: Number(e.currentTarget.value) })} />
-        <span class="text-right font-mono">{effective.blur}</span>
-        <label for="appearance-opacity">{t('settings.appearance.opacity')}</label>
-        <input id="appearance-opacity" type="range" min="15" max="95" step="1" class="accent-[var(--accent)]" value={effective.opacity} onchange={(e) => patch({ opacity: Number(e.currentTarget.value) })} />
-        <span class="text-right font-mono">{effective.opacity}</span>
       </div>
     {/if}
   </div>

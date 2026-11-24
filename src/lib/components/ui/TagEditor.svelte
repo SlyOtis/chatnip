@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte'
   import Sheet from './Sheet.svelte'
   import Field from './Field.svelte'
   import Button from './Button.svelte'
@@ -6,26 +7,40 @@
   import ColourSwatch from './ColourSwatch.svelte'
   import TagMark from './TagMark.svelte'
   import { api } from '$lib/tauri'
-  import { TAG_COLOURS, loadTags } from '$lib/tauri/tags'
+  import { TAG_COLOURS, loadTags, tagRecordsStore } from '$lib/tauri/tags'
   import type { Tag, TagKind } from '$lib/tauri/types'
   import { t } from '$lib/i18n.svelte'
 
   interface Props {
-    tag?: Tag | null
+    tag_id?: string | null
     kind?: TagKind
     name?: string
-    onsaved?: (tag: Tag) => void
     onclose: () => void
+    onresult?: (result: { tag: Tag }) => void
   }
 
-  let { tag = null, kind = 'tag', name: initialName = '', onsaved, onclose }: Props = $props()
+  let { tag_id = null, kind = 'tag', name: initialName = '', onclose, onresult }: Props = $props()
 
-  let name = $state(tag?.name ?? initialName)
-  let icon = $state<string | null>(tag?.icon ?? null)
-  let color = $state(tag?.color ?? TAG_COLOURS[0])
+  const tag = $derived(tag_id ? ($tagRecordsStore.find((entry) => entry.id === tag_id) ?? null) : null)
+  let name = $state(initialName)
+  let icon = $state<string | null>(null)
+  let color = $state(TAG_COLOURS[0])
+  let seeded = $state(false)
   let picking = $state(false)
   let saving = $state(false)
   let failure = $state<string | null>(null)
+
+  $effect(() => {
+    if (!tag || seeded) return
+    seeded = true
+    name = tag.name
+    icon = tag.icon ?? null
+    color = tag.color
+  })
+
+  onMount(() => {
+    if (tag_id && !$tagRecordsStore.length) loadTags().catch((error) => (failure = String(error)))
+  })
 
   async function save() {
     const trimmed = name.trim()
@@ -35,8 +50,7 @@
       const base = tag ?? (await api.postTag({ name: trimmed, color, kind }))
       const saved = await api.putTag({ tag_id: base.id, name: trimmed, color, icon: icon ?? '' })
       await loadTags()
-      onsaved?.(saved)
-      onclose()
+      onresult?.({ tag: saved })
     } catch (error) {
       failure = String(error)
     } finally {
@@ -49,7 +63,7 @@
   <TagMark tag={{ name, color, icon }} size="md" />
 {/snippet}
 
-<Sheet label={tag ? t('app.tagEditor.edit') : t('app.tagEditor.new')} width="26rem" {onclose}>
+<Sheet label={tag_id ? t('app.tagEditor.edit') : t('app.tagEditor.new')} width="26rem" {onclose}>
   <form
     class="flex flex-col gap-3 p-4"
     onsubmit={(e) => {
@@ -66,7 +80,7 @@
     {/if}
     <div class="flex justify-end gap-2">
       <Button size="sm" onclick={onclose}>{t('common.cancel')}</Button>
-      <Button size="sm" variant="primary" type="submit" keys="↵" disabled={!name.trim()} busy={saving}>{tag ? t('common.save') : t('common.create')}</Button>
+      <Button size="sm" variant="primary" type="submit" keys="↵" disabled={!name.trim()} busy={saving}>{tag_id ? t('common.save') : t('common.create')}</Button>
     </div>
   </form>
 </Sheet>

@@ -16,7 +16,8 @@
   import { ASSISTANT_PROMPT, ASSISTANT_PROMPT_KEY, REQUIREMENT, assistHistory, assistTurn, groupName, operationChange, operationTarget, requirementBadge, requirementsFor, resolvePrompt, type NodeRequirement } from '$lib/actions'
   import { t, type MessageKey } from '$lib/i18n.svelte'
   import ActionGraphView from './ActionGraph.svelte'
-  import PromptEditor from './PromptEditor.svelte'
+  import type { PromptEditorProps, PromptEditorResult } from './PromptEditor.svelte'
+  import { openDialog } from '$lib/dialog'
 
   interface Props {
     scope: Action | null
@@ -47,7 +48,6 @@
   let busy = $state(false)
   let applying = $state<number | null>(null)
   let runtime = $state.raw<NodeRequirement[]>([])
-  let promptOpen = $state(false)
   let override = $state<PromptOverride | null>(null)
   let thread = $state<HTMLDivElement | null>(null)
 
@@ -135,11 +135,16 @@
     runtime = []
   }
 
+  async function editPrompt() {
+    if (!base) return
+    const result = await openDialog<PromptEditorResult, PromptEditorProps>('prompt-editor', { base_key: base.key, override, node: '', note: t('actions.assistant.promptNote') }, { width: 832, height: 720, label: t('actions.prompt.label', { name: base.name }) })
+    if (result) await savePrompt(result.override)
+  }
+
   async function savePrompt(next: PromptOverride | null) {
     try {
       await api.putAppSetting(ASSISTANT_PROMPT, next ? JSON.stringify(next) : '')
       override = next
-      promptOpen = false
     } catch (e) {
       notify(String(e), null)
     }
@@ -183,7 +188,7 @@
       <span class="overflow-hidden text-ellipsis whitespace-nowrap">{scope ? t('actions.assistant.scopeOne', { name: scope.name }) : t('actions.assistant.scopeAll')}</span>
     </span>
     {#if base}
-      <IconButton size="sm" testid="assistant-prompt" icon="lucide:file-cog" label={t('actions.assistant.prompt')} onclick={() => (promptOpen = true)} />
+      <IconButton size="sm" testid="assistant-prompt" icon="lucide:file-cog" label={t('actions.assistant.prompt')} onclick={editPrompt} />
     {/if}
     <IconButton size="sm" testid="assistant-clear" icon="lucide:message-square-dashed" label={t('actions.assistant.clear')} disabled={!session.turns.length || busy} onclick={clear} />
   </div>
@@ -285,10 +290,6 @@
       <Button testid="assistant-toast-undo" size="sm" icon="lucide:undo-2" onclick={() => current.undo && undo(current.undo)}>{t('actions.assistant.undo')}</Button>
     {/if}
   </div>
-{/if}
-
-{#if promptOpen && base}
-  <PromptEditor prompt={resolvePrompt(base, override ?? undefined)} {base} node="" note={t('actions.assistant.promptNote')} onsave={savePrompt} onclose={() => (promptOpen = false)} />
 {/if}
 
 <style>

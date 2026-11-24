@@ -1,33 +1,59 @@
+<script module lang="ts">
+  import type { Inbox } from '$lib/tauri/types'
+
+  export interface InboxEditorProps {
+    inbox_id: string | null
+  }
+
+  export type InboxEditorResult = { saved: true } | { deleted: Inbox } | { newGroup: Inbox }
+</script>
+
 <script lang="ts">
   import Icon from '@iconify/svelte'
+  import { onMount } from 'svelte'
   import { api, providersStore, tagRecordsStore, groupsStore, peopleStore } from '$lib/tauri'
-  import type { Inbox, InboxMember, InboxMemberKind } from '$lib/tauri/types'
+  import type { InboxMember, InboxMemberKind } from '$lib/tauri/types'
   import { Button, Field, IconPicker, Select, Sheet, Switch, TagField, TagMark } from '$lib/components/ui'
   import ProviderIcon from '$lib/components/icons/ProviderIcon.svelte'
   import { loadInboxes } from '$lib/inboxes'
   import { layoutSettings, putLayoutSetting, sortKey, countKey, SORT_CHOICES } from '$lib/layoutSettings'
   import { t } from '$lib/i18n.svelte'
 
-  interface Props {
-    inbox: Inbox | null
+  interface Props extends InboxEditorProps {
     onclose: () => void
-    onnewgroup?: (inbox: Inbox) => void
-    ondeleted?: (inbox: Inbox) => void
+    onresult: (result: InboxEditorResult) => void
   }
 
-  let { inbox, onclose, onnewgroup, ondeleted }: Props = $props()
+  let { inbox_id = null, onclose, onresult }: Props = $props()
 
-  let name = $state(inbox?.name ?? '')
-  let icon = $state<string | null>(inbox?.icon ?? null)
-  let members = $state<InboxMember[]>(inbox ? [...inbox.members] : [])
+  let inbox = $state<Inbox | null>(null)
+  let loaded = $state(false)
+  let name = $state('')
+  let icon = $state<string | null>(null)
+  let members = $state<InboxMember[]>([])
   let peopleQuery = $state('')
   let picking = $state(false)
   let busy = $state(false)
-  let sort = $state(inbox ? ($layoutSettings[sortKey(inbox.id)] ?? 'manual') : 'manual')
-  let counting = $state(inbox ? $layoutSettings[countKey(inbox.id)] !== 'off' : true)
+  let sort = $state('manual')
+  let counting = $state(true)
   let confirming = $state(false)
   let deleting = $state(false)
   let failure = $state<string | null>(null)
+
+  onMount(async () => {
+    try {
+      inbox = inbox_id ? ((await loadInboxes()).find((entry) => entry.id === inbox_id) ?? null) : null
+      name = inbox?.name ?? ''
+      icon = inbox?.icon ?? null
+      members = inbox ? [...inbox.members] : []
+      sort = inbox ? ($layoutSettings[sortKey(inbox.id)] ?? 'manual') : 'manual'
+      counting = inbox ? $layoutSettings[countKey(inbox.id)] !== 'off' : true
+    } catch (e) {
+      failure = String(e)
+    } finally {
+      loaded = true
+    }
+  })
 
   const people = $derived($peopleStore.filter((p) => p.is_human))
   const shownPeople = $derived.by(() => {
@@ -61,7 +87,7 @@
         await api.postInbox({ name, icon, members })
       }
       await loadInboxes()
-      onclose()
+      onresult({ saved: true })
     } catch (e) {
       failure = String(e)
     } finally {
@@ -76,8 +102,7 @@
     try {
       await api.deleteInbox(inbox.id)
       await loadInboxes()
-      ondeleted?.(inbox)
-      onclose()
+      onresult({ deleted: inbox })
     } catch (e) {
       failure = String(e)
       confirming = false
@@ -90,6 +115,7 @@
 </script>
 
 <Sheet label={inbox ? t('settings.inbox.edit', { name: inbox.name }) : t('settings.inbox.new')} width="34rem" testid="inbox-editor" {onclose}>
+  {#if loaded}
   <form class="flex flex-col gap-4 p-5" onsubmit={(e) => { e.preventDefault(); save() }}>
     <Field data-testid="inbox-editor-name" bind:value={name} icon={icon ?? 'lucide:inbox'} onicon={() => (picking = true)} placeholder={t('settings.inbox.namePlaceholder')} aria-label={t('settings.inbox.name')} />
 
@@ -163,10 +189,10 @@
       {/if}
     {/if}
 
-    {#if inbox && !inbox.is_default && onnewgroup}
+    {#if inbox && !inbox.is_default}
       {@const current = inbox}
       <div class="flex flex-wrap items-center gap-2">
-        <Button size="sm" icon="lucide:folder-plus" testid="inbox-editor-new-group" onclick={() => onnewgroup(current)}>{t('app.rail.newGroupInside')}</Button>
+        <Button size="sm" icon="lucide:folder-plus" testid="inbox-editor-new-group" onclick={() => onresult({ newGroup: current })}>{t('app.rail.newGroupInside')}</Button>
       </div>
     {/if}
 
@@ -186,6 +212,7 @@
       </div>
     {/if}
   </form>
+  {/if}
   {#snippet footer()}
     <span class="text-[12px] text-ink-3">{t('settings.inbox.links', { count: members.length })}</span>
     <span class="ml-auto"></span>

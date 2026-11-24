@@ -86,7 +86,7 @@ pub async fn get_joinable_conversations(service: State<'_, ChatnipService>, prov
         }
         match client.get_joinable_conversations(&auth).await {
             Ok(found) => out.extend(found.into_iter().map(|conversation| JoinableConversation { provider_id: provider.id.clone(), provider_name: provider.name.clone(), conversation })),
-            Err(e) => eprintln!("Channels on {} were not listed: {}", provider.name, e),
+            Err(e) => log::warn!("Channels on {} were not listed: {}", provider.name, e),
         }
     }
     Ok(out)
@@ -113,7 +113,7 @@ pub async fn post_conversation_membership(app: AppHandle, service: State<'_, Cha
         let pool = pool.clone();
         tauri::async_runtime::spawn(async move {
             if let Err(e) = crate::services::connection_service::sync_provider(&app, &pool, &provider_id).await {
-                eprintln!("Syncing after joining failed: {}", e);
+                log::warn!("Syncing after joining failed: {}", e);
             }
         });
     }
@@ -195,7 +195,7 @@ pub async fn post_provider_conversation(app: AppHandle, service: State<'_, Chatn
     let local = crate::providers::models::get_conversation_id(pool, &provider.id, &created.external_id).await?;
     let Some(local) = local else { return Ok(None) };
     let found = Conversation::load_with_providers(pool, &local).await?;
-    window.emit("conversation-changed", &local).ok();
+    window.app_handle().emit("conversation-changed", &local).ok();
     Ok(found)
 }
 
@@ -322,7 +322,7 @@ pub async fn get_provider_messages(service: State<'_, ChatnipService>, input: Ge
                     out.push(found);
                 }
             }
-            Err(e) => eprintln!("{} was not searched: {}", provider.name, e),
+            Err(e) => log::warn!("{} was not searched: {}", provider.name, e),
         }
     }
     out.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));

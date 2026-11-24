@@ -23,9 +23,9 @@
     {/each}
   </dl>
 
-  <div class="mt-8 flex items-center gap-3">
-    <Button variant="primary" keys="↵" testid="setup-start" onclick={() => goto('/setup/providers')}>{t('setup.welcome.start')}</Button>
-    <span class="font-mono text-[11px] text-ink-3">{t('setup.step', { step: 1, total: 3 })}</span>
+  <div class="mt-8 grid grid-cols-[11rem_minmax(0,1fr)] items-center gap-4">
+    <Button variant="primary" keys="↵" class="justify-self-start" testid="setup-start" onclick={() => goto('/setup/providers')}>{t('setup.welcome.start')}</Button>
+    <span class="font-mono text-[11px] text-ink-3">{t('setup.step', { step: 1, total: 4 })}</span>
   </div>
 </div>
 

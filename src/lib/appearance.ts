@@ -50,7 +50,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   background: { kind: 'art', value: 'meadow-flow' },
   tint: 'auto',
   blur: 24,
-  opacity: 36,
+  opacity: 78,
   accent: null,
   bubbleMine: null,
   bubbleTheirs: null,
@@ -96,7 +96,7 @@ export const ART: ArtPreset[] = [
   {
     key: 'meadow-flow',
     name: 'Green to orange',
-    stops: ['#1f9d55', '#7cc35f', '#f2a541', '#e8743b'],
+    stops: ['#20975b', '#7cc35f', '#f2a541', '#d87d32'],
     css: 'radial-gradient(60% 70% at 18% 22%, color-mix(in oklab, var(--accent) 90%, transparent) 0, transparent 70%), radial-gradient(55% 65% at 84% 80%, color-mix(in oklab, var(--signal) 85%, transparent) 0, transparent 70%), radial-gradient(45% 55% at 78% 16%, color-mix(in oklab, var(--accent) 45%, var(--signal)) 0, transparent 70%)',
     glass: 'bg-glass-aurora',
     spots: 6
@@ -104,7 +104,7 @@ export const ART: ArtPreset[] = [
   {
     key: 'mesh-flow',
     name: 'Soft mesh',
-    stops: ['#1f9d55', '#a8dfbb', '#f2a541', '#faf8f4'],
+    stops: ['#20975b', '#a8dfbb', '#f2a541', '#faf8f4'],
     css: 'radial-gradient(at 22% 30%, color-mix(in oklab, var(--accent) 55%, transparent) 0, transparent 55%), radial-gradient(at 78% 24%, color-mix(in oklab, var(--signal) 45%, transparent) 0, transparent 50%), radial-gradient(at 60% 84%, color-mix(in oklab, var(--accent) 35%, var(--signal)) 0, transparent 55%)',
     glass: 'bg-glass-mesh',
     spots: 4
@@ -155,7 +155,7 @@ export const ART: ArtPreset[] = [
 ]
 
 export const ACCENTS: { key: string; name: string; value: string }[] = [
-  { key: 'meadow', name: 'Meadow', value: '#1f9d55' },
+  { key: 'meadow', name: 'Meadow', value: '#20975b' },
   { key: 'lime', name: 'Lime', value: '#6aa83a' },
   { key: 'amber', name: 'Amber', value: '#d8892a' },
   { key: 'ember', name: 'Ember', value: '#e0612f' },
@@ -512,7 +512,7 @@ export function scopePresentation(global: Appearance, layer: ScopedAppearance, t
   const scopeTheme = resolveTheme(override ?? 'inherit', theme)
   const merged = mergeAppearance(global, layer)
   const tint = resolveTint(layer.tint ?? (override ? 'auto' : merged.tint), scopeTheme)
-  const glass = merged.surface === 'glass'
+  const glass = false
   const backdrop = glass && layer.background ? backgroundCss(layer.background) : null
   const tinted = !!(layer.tint || override || backdrop)
   return {

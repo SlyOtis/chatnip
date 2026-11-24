@@ -3,6 +3,7 @@ use crate::models::{Profile, ProvidersResponse, ConversationsResponse, Conversat
 use crate::models::user::{ProviderUser, User};
 use crate::providers::google::GoogleProvider;
 use crate::providers::imap::{ImapConfig, ImapProvider};
+#[cfg(any(feature = "mock", test))]
 use crate::providers::mock::{MockKind, MockProvider};
 use crate::providers::microsoft::{self, MicrosoftProvider};
 use crate::providers::models::{Provider, ProviderAuth};
@@ -150,6 +151,7 @@ pub async fn provider_impl(pool: &Pool<Sqlite>, provider_type: &str, config: Opt
             let app_token = AppSetting::get_or(pool, app_setting::SLACK_APP_TOKEN, "").await?;
             Ok(Arc::new(SlackProvider::new(client_id, client_secret, redirect_uri("slack")).with_app_token(&app_token)))
         }
+        #[cfg(any(feature = "mock", test))]
         "mock" => {
             if !crate::commands_people::mock_enabled(pool).await {
                 return Err("Mock clients are switched off".to_string());
@@ -157,6 +159,8 @@ pub async fn provider_impl(pool: &Pool<Sqlite>, provider_type: &str, config: Opt
             let kind = MockKind::parse(config.ok_or_else(|| "The mock connection has no kind".to_string())?)?;
             Ok(Arc::new(MockProvider::new(kind, pool.clone())))
         }
+        #[cfg(not(any(feature = "mock", test)))]
+        "mock" => Err("Test clients are not part of this build".to_string()),
         other => Err(format!("Unknown provider type: {}", other)),
     }
 }
@@ -329,15 +333,15 @@ pub async fn complete_auth(app: &AppHandle, pool: &Pool<Sqlite>, provider_type: 
     match provider.fetch_logo(&auth, &identity).await {
         Ok(Some((bytes, content_type))) => {
             if let Err(e) = store_logo(app, pool, &profile.id, &provider_id, bytes, &content_type).await {
-                eprintln!("Logo for {} not stored: {}", provider_id, e);
+                log::warn!("Logo for {} not stored: {}", provider_id, e);
             }
         }
         Ok(None) => {}
-        Err(e) => eprintln!("Logo for {} not fetched: {}", provider_id, e),
+        Err(e) => log::warn!("Logo for {} not fetched: {}", provider_id, e),
     }
 
     if let Err(e) = get_or_create_provider_theme(pool, &provider_id, &profile.id).await {
-        eprintln!("Theme for {} not created: {}", provider_id, e);
+        log::warn!("Theme for {} not created: {}", provider_id, e);
     }
     profile.update_setup_step(pool).await?;
 
@@ -349,7 +353,7 @@ pub async fn complete_auth(app: &AppHandle, pool: &Pool<Sqlite>, provider_type: 
     let background_id = provider_id.clone();
     tauri::async_runtime::spawn(async move {
         if let Err(e) = sync_provider(&background, &background_pool, &background_id).await {
-            eprintln!("First sync of {} failed: {}", background_id, e);
+            log::warn!("First sync of {} failed: {}", background_id, e);
         }
     });
 
@@ -438,7 +442,9 @@ pub async fn sync_provider(app: &AppHandle, pool: &Pool<Sqlite>, provider_id: &s
     let provider_impl = provider_impl(pool, &provider.provider_type, provider.config.as_deref()).await?;
     let auth = ensure_fresh(pool, &mut provider, provider_impl.clone()).await?;
     let calendar_provider = provider.clone();
+    let seed_provider = provider.clone();
     let calendar_impl = provider_impl.clone();
+    let calendar_auth = auth.clone();
     let emoji_impl = provider_impl.clone();
     let app_for_sync = app.clone();
     let id = provider_id.to_string();
@@ -455,12 +461,15 @@ pub async fn sync_provider(app: &AppHandle, pool: &Pool<Sqlite>, provider_id: &s
         .execute(pool)
         .await
         .map_err(|e| format!("Failed to stamp the sync: {}", e))?;
-    match crate::services::calendar_service::sync_provider_calendars(pool, &calendar_provider, calendar_impl, &auth).await {
+    let calendars = service
+        .with_write_lock(move |pool| async move { crate::services::calendar_service::sync_provider_calendars(&pool, &calendar_provider, calendar_impl, &calendar_auth).await })
+        .await;
+    match calendars {
         Ok(0) => {}
         Ok(count) => {
             let _ = app.emit("events-updated", count);
         }
-        Err(e) => eprintln!("Calendars of {} did not sync: {}", calendar_provider.name, e),
+        Err(e) => log::warn!("Calendars of {} did not sync: {}", seed_provider.name, e),
     }
     if let Ok(app_data) = app.path().app_data_dir() {
         let mut emoji_provider = Provider::load_from_db(pool, provider_id).await?;
@@ -471,13 +480,14 @@ pub async fn sync_provider(app: &AppHandle, pool: &Pool<Sqlite>, provider_id: &s
                 }
             }
             Ok(false) => {}
-            Err(e) => eprintln!("Custom emoji of {} did not sync: {}", emoji_provider.name, e),
+            Err(e) => log::warn!("Custom emoji of {} did not sync: {}", emoji_provider.name, e),
         }
     }
-    if calendar_provider.provider_type == "mock" && crate::commands_people::mock_enabled(pool).await {
+    #[cfg(any(feature = "mock", test))]
+    if seed_provider.provider_type == "mock" && crate::commands_people::mock_enabled(pool).await {
         let app_data = app.path().app_data_dir().ok();
-        if let Err(e) = crate::providers::mock::seed::seed(pool, &calendar_provider.profile_id, app_data.as_deref()).await {
-            eprintln!("Mock data was not seeded: {}", e);
+        if let Err(e) = crate::providers::mock::seed::seed(pool, &seed_provider.profile_id, app_data.as_deref()).await {
+            log::warn!("Mock data was not seeded: {}", e);
         }
     }
     emit_providers(app, pool).await?;
@@ -539,6 +549,7 @@ pub async fn delete_provider(app: &AppHandle, pool: &Pool<Sqlite>, provider_id: 
     .map_err(|e| format!("Failed to clear the open conversation: {}", e))?;
     tx.commit().await.map_err(|e| format!("Failed to commit: {}", e))?;
     ProviderAuth::delete(&provider.profile_id, provider_id)?;
+    #[cfg(any(feature = "mock", test))]
     if provider.provider_type == "mock" {
         if let (Some(auth), Some(kind)) = (provider.auth.as_ref(), provider.config.as_deref().and_then(|c| MockKind::parse(c).ok())) {
             crate::providers::mock::server::delete_account(pool, &crate::providers::mock::server::account(kind, auth)).await?;
@@ -614,7 +625,7 @@ pub fn spawn_listener(app: AppHandle) {
         let listener = match TcpListener::bind(("127.0.0.1", port)).await {
             Ok(l) => l,
             Err(e) => {
-                eprintln!("Consent listener could not bind port {}: {}", port, e);
+                log::warn!("Consent listener could not bind port {}: {}", port, e);
                 return;
             }
         };
@@ -773,11 +784,41 @@ fn callback_page(title: &str, detail: &str, link: Option<&(String, String)>) -> 
         .map(|(label, url)| format!("<p class=\"link\"><a href=\"{0}\">{1}</a></p><p class=\"url\">{0}</p>", html_escape(url), html_escape(label)))
         .unwrap_or_default();
     format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Chatnip</title>\
-<style>html{{background:#2b3038;color:#f2f1ec;font:16px/1.5 system-ui,sans-serif}}body{{display:grid;place-items:center;min-height:100vh;margin:0}}\
-main{{padding:2rem 2.5rem;border-radius:1.25rem;background:rgba(255,255,255,.06);box-shadow:inset 1px 1px 0 rgba(255,255,255,.18)}}\
-h1{{font-size:1rem;font-weight:650;margin:0 0 .5rem}}p{{margin:0;opacity:.8;max-width:60ch}}a{{color:#9db4ff}}.link{{margin-top:1rem;opacity:1}}.url{{margin-top:.5rem;font:12px/1.4 ui-monospace,monospace;word-break:break-all;user-select:all}}</style></head>\
-<body><main><h1>{}</h1><p>{}</p>{}</main></body></html>",
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Chatnip</title>\
+<style>:root{{--paper:#faf8f4;--ink:#1d1a17;--accent:#20975b;--signal:#d87d32;color-scheme:light dark}}\
+@media (prefers-color-scheme:dark){{:root{{--paper:#211e1b;--ink:#f4f1ec;--accent:#4cc77e;--signal:#e9a35f}}}}\
+html{{background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,sans-serif}}\
+body{{display:grid;place-items:center;min-height:100vh;margin:0;overflow:hidden}}\
+main{{position:relative;width:min(34rem,84%)}}\
+.cat{{width:4.5rem;aspect-ratio:1;margin-bottom:1.5rem}}.cat svg{{display:block;width:100%;height:100%}}\
+h1{{font-size:1.75rem;line-height:1.15;font-weight:600;letter-spacing:-.02em;margin:0 0 .625rem;text-wrap:balance}}\
+p{{margin:0;max-width:60ch;color:color-mix(in oklab,var(--ink) 72%,transparent)}}\
+a{{color:var(--accent);text-underline-offset:.2em}}::selection{{background:color-mix(in oklab,var(--accent) 24%,transparent)}}\
+.link{{margin-top:1.25rem}}.url{{margin-top:.5rem;font:12px/1.4 ui-monospace,monospace;word-break:break-all;user-select:all;color:color-mix(in oklab,var(--ink) 52%,transparent)}}\
+.art{{position:fixed;width:clamp(16rem,44vw,38rem);aspect-ratio:1;fill:none;pointer-events:none;overflow:visible}}\
+.art.end{{right:0;bottom:0}}.art.start{{left:0;top:0;width:clamp(12rem,34vw,30rem)}}\
+.art path{{stroke-linecap:round;vector-effect:non-scaling-stroke}}\
+.flow{{stroke-dasharray:70 16;animation:flow 60s linear infinite}}\
+@keyframes flow{{to{{stroke-dashoffset:-688}}}}\
+@media (prefers-reduced-motion:reduce){{.flow{{animation:none}}}}</style></head>\
+<body>\
+<svg class=\"art end\" viewBox=\"0 0 400 400\" aria-hidden=\"true\">\
+<path class=\"flow\" d=\"M 24 400 Q 120 120 400 22\" stroke=\"var(--accent)\" stroke-width=\"2.6\" opacity=\".55\"/>\
+<path d=\"M 70 400 C 150 330 170 300 240 292 S 340 210 400 104\" stroke=\"var(--accent)\" stroke-width=\".7\" opacity=\".45\"/>\
+<path d=\"M 128 400 C 186 322 244 384 292 302 S 362 224 400 186\" stroke=\"color-mix(in oklab,var(--accent) 70%,var(--signal))\" stroke-width=\"1.4\" opacity=\".4\"/>\
+<path d=\"M 252 400 Q 300 300 400 262\" stroke=\"color-mix(in oklab,var(--accent) 45%,var(--signal))\" stroke-width=\"3.2\" opacity=\".22\"/>\
+<path class=\"flow\" d=\"M 300 400 C 298 348 352 338 354 372 S 322 394 318 366 S 344 318 400 312\" stroke=\"color-mix(in oklab,var(--accent) 30%,var(--signal))\" stroke-width=\".9\" opacity=\".42\"/>\
+<path d=\"M 340 400 Q 372 352 400 344\" stroke=\"var(--signal)\" stroke-width=\"1.8\" opacity=\".3\"/>\
+</svg>\
+<svg class=\"art start\" viewBox=\"0 0 400 400\" aria-hidden=\"true\">\
+<path d=\"M 372 0 Q 150 90 0 330\" stroke=\"var(--accent)\" stroke-width=\".7\" opacity=\".3\"/>\
+<path d=\"M 300 0 C 250 62 190 40 150 110 S 60 170 0 232\" stroke=\"color-mix(in oklab,var(--accent) 80%,var(--signal))\" stroke-width=\"1.9\" opacity=\".32\"/>\
+<path class=\"flow\" d=\"M 212 0 C 192 50 122 50 100 100 S 30 122 0 152\" stroke=\"color-mix(in oklab,var(--accent) 60%,var(--signal))\" stroke-width=\".6\" opacity=\".38\"/>\
+<path d=\"M 62 0 C 66 42 20 46 22 18 S 52 6 48 32 S 16 62 0 60\" stroke=\"color-mix(in oklab,var(--accent) 35%,var(--signal))\" stroke-width=\".9\" opacity=\".4\"/>\
+<path d=\"M 258 0 q -8 26 14 40 t 6 44\" stroke=\"var(--signal)\" stroke-width=\"1.2\" opacity=\".26\"/>\
+</svg>\
+<main><div class=\"cat\">{}</div><h1>{}</h1><p>{}</p>{}</main></body></html>",
+        include_str!("../../../static/favicon.svg"),
         html_escape(title),
         html_escape(detail),
         action
@@ -786,6 +827,37 @@ h1{{font-size:1rem;font-weight:650;margin:0 0 .5rem}}p{{margin:0;opacity:.8;max-
 
 fn html_escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+fn troubled() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
+    static TROUBLED: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = std::sync::OnceLock::new();
+    TROUBLED.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()))
+}
+
+async fn sync_trouble(pool: &Pool<Sqlite>, provider_id: &str, error: Option<&str>) {
+    use crate::services::notification_service::{put, KIND_SYNC};
+    let Ok(provider) = Provider::load_from_db(pool, provider_id).await else { return };
+    let failed_key = format!("sync:{}", provider_id);
+    let consent_key = format!("consent:{}", provider_id);
+    let consent = !provider.missing_scopes.is_empty();
+    let (announce_failed, announce_consent) = {
+        let mut set = troubled().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let announce_failed = error.is_some() && set.insert(failed_key.clone());
+        if error.is_none() {
+            set.remove(&failed_key);
+        }
+        let announce_consent = consent && set.insert(consent_key.clone());
+        if !consent {
+            set.remove(&consent_key);
+        }
+        (announce_failed, announce_consent)
+    };
+    if announce_failed {
+        put(pool, KIND_SYNC, &failed_key, &format!("{} did not sync", provider.name), error.unwrap_or_default()).await;
+    }
+    if announce_consent {
+        put(pool, KIND_SYNC, &consent_key, &format!("{} needs consent again", provider.name), &format!("Missing: {}", provider.missing_scopes.join(", "))).await;
+    }
 }
 
 pub fn spawn_sync_loop(app: AppHandle) {
@@ -803,7 +875,7 @@ pub fn spawn_sync_loop(app: AppHandle) {
             {
                 Ok(rows) => rows,
                 Err(e) => {
-                    eprintln!("Sync loop could not list connections: {}", e);
+                    log::warn!("Sync loop could not list connections: {}", e);
                     continue;
                 }
             };
@@ -818,8 +890,12 @@ pub fn spawn_sync_loop(app: AppHandle) {
                 if !due {
                     continue;
                 }
-                if let Err(e) = sync_provider(&app, &pool, &id).await {
-                    eprintln!("Sync of {} failed: {}", id, e);
+                match sync_provider(&app, &pool, &id).await {
+                    Ok(()) => sync_trouble(&pool, &id, None).await,
+                    Err(e) => {
+                        log::warn!("Sync of {} failed: {}", id, e);
+                        sync_trouble(&pool, &id, Some(&e)).await;
+                    }
                 }
             }
         }
@@ -896,6 +972,16 @@ mod tests {
     #[test]
     fn redirect_uri_carries_the_provider() {
         assert_eq!(redirect_uri("microsoft"), format!("http://localhost:{}/callback/microsoft", get_oauth_port()));
+    }
+
+    #[test]
+    fn the_callback_page_is_the_app_page_with_its_cat_and_no_card() {
+        let page = callback_page("Access was not granted.", "Start again from Chatnip.", None);
+        assert!(page.contains("<h1>Access was not granted.</h1>"));
+        assert!(page.contains("class=\"cat\"><svg"), "the Chatnip cat is inlined above the title");
+        assert!(page.contains("class=\"art end\"") && page.contains("class=\"art start\""), "both corners carry their line art");
+        assert!(page.contains("prefers-color-scheme:dark"), "the page follows the browser theme");
+        assert!(!page.contains("border-radius:1.25rem"), "the message is not boxed in a card");
     }
 
     #[test]

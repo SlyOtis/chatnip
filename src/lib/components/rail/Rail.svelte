@@ -1,16 +1,16 @@
 <script lang="ts">
   import Icon from '@iconify/svelte'
-  import type { Snippet } from 'svelte'
+  import { untrack, type Snippet } from 'svelte'
   import { page } from '$app/state'
   import { goto } from '$app/navigation'
   import { profileSettingsStore, groupsStore, conversationsStore, casesStore, tagRecordsStore, api, loadTags } from '$lib/tauri'
   import type { Group, Inbox, Tag, SidebarEntry } from '$lib/tauri/types'
   import AccountMenu from './AccountMenu.svelte'
-  import { Field, IconPicker, MenuItem, TagEditor, TagMark } from '$lib/components/ui'
-  import GroupEditor from '$lib/components/settings/GroupEditor.svelte'
-  import InboxEditor from '$lib/components/settings/InboxEditor.svelte'
+  import { Field, IconPicker, MenuItem, TagMark } from '$lib/components/ui'
+  import { openDialog } from '$lib/dialog'
+  import type { InboxEditorProps, InboxEditorResult } from '$lib/components/settings/InboxEditor.svelte'
   import { activeFolder, activeGroup, activeTag, inboxView, loadPipeline, moveToGroup, openFolder, openGroup, openInbox, openTag, reorder, toggleTag, viewCounts, type InboxView } from '$lib/inbox'
-  import { buildTree, flattenTree, groupDialog, groupUnread } from '$lib/tauri/groups'
+  import { buildTree, flattenTree, groupDialog, groupUnread, openGroupEditor, type GroupDialog } from '$lib/tauri/groups'
   import { activeCases, caseSignal } from '$lib/tauri/cases'
   import { activeInbox, addMembers, defaultInbox, inboxGroupIds, inboxMembership, inboxesStore, loadInboxes, userInboxes } from '$lib/inboxes'
   import { layoutSettings, putLayoutSetting, viewIconKey, viewLabelKey, sortKey, countKey, sidebarCollapsedKey, SORT_CHOICES, toggleFlag, flag, sidebarLayout, loadSidebarLayout, listenSidebarLayout, saveSidebarLayout, putSidebarEntry, type SidebarZone } from '$lib/layoutSettings'
@@ -70,7 +70,40 @@
   let renaming = $state(false)
   let renameDraft = $state('')
   let editingInbox = $state<{ inbox: Inbox | null } | null>(null)
-  let editingTag = $state<{ tag: Tag | null } | null>(null)
+
+  $effect(() => {
+    const context = $groupDialog
+    if (!context) return
+    untrack(() => editGroup(context))
+  })
+
+  $effect(() => {
+    const context = editingInbox
+    if (!context) return
+    untrack(() => editInbox(context.inbox))
+  })
+
+  async function editGroup(context: GroupDialog) {
+    const result = await openGroupEditor('conversation', context.group?.id ?? null, context.parentId)
+    groupDialog.set(null)
+    if (!result) return
+    if ('saved' in result && !context.group && context.inbox && !context.parentId) addMembers(context.inbox, [{ kind: 'group', member_id: result.saved.id }]).catch(() => {})
+    if ('deleted' in result && $activeGroup === result.deleted.id) openGroup(null)
+    if ('newGroup' in result) groupDialog.set({ group: null, parentId: result.newGroup, inbox: context.inbox })
+  }
+
+  async function editInbox(inbox: Inbox | null) {
+    const result = await openDialog<InboxEditorResult, InboxEditorProps>('inbox-editor', { inbox_id: inbox?.id ?? null }, { width: 544, height: 640, label: inbox ? t('settings.inbox.edit', { name: inbox.name }) : t('settings.inbox.new') })
+    editingInbox = null
+    if (!result) return
+    if ('newGroup' in result) groupDialog.set({ group: null, parentId: null, inbox: result.newGroup })
+    if ('deleted' in result && $activeInbox === result.deleted.id) openInbox($defaultInbox?.id ?? null)
+  }
+  async function editTag(tag: Tag | null) {
+    menu = null
+    const saved = await openDialog<{ tag: Tag }>('tag-editor', { tag_id: tag?.id ?? null }, { width: 416, height: 180, label: t(tag ? 'app.tagEditor.edit' : 'app.tagEditor.new') })
+    if (saved) await loadTags()
+  }
   let dragging = $state<{ list: 'tags'; index: number } | null>(null)
   let dropAt = $state<string | null>(null)
 
@@ -529,18 +562,13 @@
 
   <div class="mt-2 flex shrink-0 flex-col gap-px border-t border-line pt-2">
     {@render entries($sidebarLayout.footer, 'footer', undefined)}
-    <button class="{row} {tone(onSettings)}" data-testid="rail-settings" onclick={() => goto('/main/profile')} title="{t('common.settings')} · ⌘," aria-current={onSettings ? 'page' : undefined}>
-      {@render glyph('lucide:settings', onSettings)}
-      <span>{t('common.settings')}</span>
-      <span></span>
-    </button>
     <button class="{row} {tone(false)}" data-testid="rail-collapse" onclick={ontoggle} aria-expanded={!collapsed} title="{collapsed ? t('app.rail.expandMenu') : t('app.rail.collapseMenu')} · ⌘⇧|">
       {@render glyph(collapsed ? 'lucide:chevrons-right' : 'lucide:chevrons-left', false)}
       <span class="text-[13px]">{t('app.rail.collapseMenu')}</span>
       <span></span>
     </button>
     <span class="my-1 rail-divider"></span>
-    <AccountMenu class="{row} h-9 {tone(false)}" />
+    <AccountMenu class="{row} h-11 {tone(false)}" />
   </div>
 </nav>
 
@@ -566,7 +594,7 @@
     </div>
     <div class="p-1.5" role="menu">
     {#if target.kind === 'tag'}
-      <MenuItem icon="lucide:pencil" testid="rail-menu-edit-tag" onclick={() => { editingTag = { tag: target.label }; menu = null }}>{t('app.tagEditor.edit')}</MenuItem>
+      <MenuItem icon="lucide:pencil" testid="rail-menu-edit-tag" onclick={() => editTag(target.label)}>{t('app.tagEditor.edit')}</MenuItem>
     {:else}
       {#if target.kind === 'section'}
         <MenuItem icon="lucide:pencil" testid="rail-menu-rename" onclick={() => { renameDraft = targetName(target); renaming = true }}>{t('app.rail.rename')}</MenuItem>
@@ -574,7 +602,7 @@
       <MenuItem icon="lucide:shapes" testid="rail-menu-icon" onclick={() => { picking = { target, at }; menu = null }}>{t('app.rail.changeIcon')}</MenuItem>
     {/if}
     {#if target.kind === 'section' && target.key === 'tags'}
-      <MenuItem icon="lucide:plus" testid="rail-menu-new-tag" onclick={() => { editingTag = { tag: null }; menu = null }}>{t('app.tagEditor.new')}</MenuItem>
+      <MenuItem icon="lucide:plus" testid="rail-menu-new-tag" onclick={() => editTag(null)}>{t('app.tagEditor.new')}</MenuItem>
     {/if}
     {#if target.kind === 'section' && target.key === 'inbox' && $defaultInbox}
       <MenuItem icon="lucide:link" testid="rail-menu-edit-inbox" onclick={() => { editingInbox = { inbox: $defaultInbox }; menu = null }}>{t('app.rail.editInbox')}</MenuItem>
@@ -599,41 +627,4 @@
   <IconPicker at={picking.at} value={iconOf(target)} fallback={fallbackOf(target)} onpick={(icon) => saveIcon(target, icon).catch(() => {})} onclose={() => (picking = null)} />
 {/if}
 
-{#if $groupDialog}
-  {@const context = $groupDialog}
-  {#key context}
-    <GroupEditor
-      subject={{ scope: 'conversation', group: context.group }}
-      parentId={context.parentId}
-      onsaved={(group) => {
-        const { group: edited, inbox, parentId } = context
-        groupDialog.set(null)
-        if (!edited && inbox && !parentId) addMembers(inbox, [{ kind: 'group', member_id: group.id }]).catch(() => {})
-      }}
-      oncancel={() => groupDialog.set(null)}
-      onnewgroup={(parentId) => groupDialog.set({ group: null, parentId, inbox: context.inbox })}
-      ondeleted={(group) => {
-        groupDialog.set(null)
-        if ($activeGroup === group.id) openGroup(null)
-      }}
-    />
-  {/key}
-{/if}
 
-{#if editingInbox}
-  <InboxEditor
-    inbox={editingInbox.inbox}
-    onclose={() => (editingInbox = null)}
-    onnewgroup={(inbox) => {
-      editingInbox = null
-      groupDialog.set({ group: null, parentId: null, inbox })
-    }}
-    ondeleted={(inbox) => {
-      if ($activeInbox === inbox.id) openInbox($defaultInbox?.id ?? null)
-    }}
-  />
-{/if}
-
-{#if editingTag}
-  <TagEditor tag={editingTag.tag} onclose={() => (editingTag = null)} />
-{/if}

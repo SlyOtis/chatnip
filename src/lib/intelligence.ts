@@ -263,3 +263,10 @@ export function pluginAction(cli: CliSetup | null): 'install' | 'update' | 'rein
 export function pluginCommand(options: PluginOptions): string {
   return ['chatnip plugin install', options.home ? `--home ${/\s/.test(options.home) ? `'${options.home}'` : options.home}` : '', options.mock ? '--mock' : ''].filter((part) => !!part).join(' ')
 }
+
+export const CLAUDE_ALIASES: Record<string, string> = {
+  fable: 'claude-fable-5-2',
+  opus: 'claude-opus-5-5',
+  sonnet: 'claude-sonnet-5-5',
+  haiku: 'claude-haiku-5-5'
+}

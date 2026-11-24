@@ -735,3 +735,58 @@ async fn still(app: &App) {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }
+
+#[tokio::test]
+async fn the_accounts_page_shows_what_a_person_acts_on_and_no_internals() {
+    let app = App::fresh().await;
+    app.goto(&href("accounts")).await;
+    settle(&app, "accounts").await;
+    let shown = app.js("return document.getElementById('accounts').textContent").await.as_str().unwrap_or_default().to_string();
+    for internal in ["Redirect URI", "localhost:48731", "offline_access", "CHATNIP_USE_DEBUG", "docs/connecting.md"] {
+        assert!(!shown.contains(internal), "the accounts page shows {}", internal);
+    }
+    assert!(!app.exists(&row("accounts.auto-replies")).await, "automatic replies belong in Actions");
+}
+
+#[tokio::test]
+async fn the_add_account_dialog_is_one_screen_with_cancel_and_complete() {
+    let app = App::fresh().await;
+    app.goto(&href("accounts")).await;
+    settle(&app, "accounts").await;
+    app.click(&tid("add-account-open")).await;
+    app.see(&tid("add-account")).await;
+    app.see(&tid("add-account-skip")).await;
+    assert!(!app.exists(&tid("add-account-next")).await, "the provider list has no Next step");
+    assert!(app.check(&format!("!document.querySelector({}).disabled", js_string(&tid("add-account-finish")))).await, "Complete waits although an account is connected");
+    app.click(&format!("{}[data-value=\"imap\"]", tid("add-account-provider"))).await;
+    app.see(&format!("{}[data-value=\"imap\"]", tid("add-account-connect"))).await;
+    app.click(&tid("add-account-cancel")).await;
+    app.gone(&tid("add-account-connect")).await;
+    app.see(&format!("{}[data-value=\"imap\"]", tid("add-account-provider"))).await;
+    app.click(&tid("add-account-skip")).await;
+    app.gone(&tid("add-account")).await;
+}
+
+#[tokio::test]
+async fn the_layouts_editor_has_one_tab_strip_a_kind_picker_and_a_panel_that_closes_first() {
+    let app = App::fresh().await;
+    app.goto(&href("layouts")).await;
+    app.see(&tid("template-header")).await;
+    assert_eq!(app.count(&format!("{} {}", tid("template-header"), tid("template-tabs"))).await, 1);
+    assert_eq!(app.attr(&tid("layouts-kind"), "data-value").await.as_deref(), Some("chat"));
+    app.click(&tid("layouts-kind")).await;
+    app.click("[role=\"menu\"] [role=\"menuitem\"]:nth-child(2)").await;
+    app.wait("the kind to change", &format!("document.querySelector({}).dataset.value === 'mail'", js_string(&tid("layouts-kind")))).await;
+    app.click(&tid("template-assistant-toggle")).await;
+    app.see(&tid("template-assistant")).await;
+    app.press(Some("body"), "s", &["meta", "shift"]).await;
+    shut(&app).await;
+    app.click(&tid("template-assistant-toggle")).await;
+    app.see(&tid("template-assistant")).await;
+    app.press(Some("body"), "Escape", &[]).await;
+    shut(&app).await;
+}
+
+async fn shut(app: &App) {
+    app.wait("the assistant panel to close", &format!("document.querySelector({}).getAttribute('aria-pressed') === null && document.querySelector({}).closest('[inert]') !== null", js_string(&tid("template-assistant-toggle")), js_string(&tid("template-assistant")))).await;
+}

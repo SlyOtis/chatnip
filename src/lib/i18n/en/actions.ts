@@ -343,6 +343,7 @@ export default {
   'actions.template.newVersion': 'Here is a new version.',
   'actions.template.editor': 'Editor',
   'actions.template.preview': 'Preview',
+  'actions.template.both': 'Both',
   'actions.template.theme': 'Theme',
   'actions.template.day': 'Day',
   'actions.template.night': 'Night',

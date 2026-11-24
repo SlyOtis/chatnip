@@ -724,6 +724,9 @@ impl<'a> Server<'a> {
             online_meeting_url: event.online_meeting.then(|| self.mock.meeting_url(&id)),
             cancelled: false,
             updated_at: Utc::now(),
+            recurrence: event.recurrence.clone(),
+            series_external_id: None,
+            colour: event.colour.clone(),
         };
         self.put_event(calendar_external_id, &made).await?;
         let seconds = AppSetting::get_u64(self.pool, app_setting::MOCK_REPLY_SECONDS).await?;
@@ -754,6 +757,74 @@ impl<'a> Server<'a> {
             self.post_pending(Utc::now() + Duration::seconds(seconds as i64), json!({ "kind": "rsvp", "event": event.external_id, "response": response, "from": from })).await?;
         }
         Ok(event)
+    }
+
+    async fn series_of(&self, event_external_id: &str, scope: &str) -> Result<Vec<(String, RemoteEvent)>, String> {
+        let (calendar, event) = self.get_event(event_external_id).await?.ok_or_else(|| format!("404 Not Found: the event {} does not exist on the server", event_external_id))?;
+        let Some(series) = event.series_external_id.clone().filter(|_| scope != "this") else { return Ok(vec![(calendar, event)]) };
+        let rows = sqlx::query("SELECT calendar_external_id, body FROM mock_server_event WHERE account = ?1").bind(&self.account).fetch_all(self.pool).await.map_err(|e| e.to_string())?;
+        let mut out: Vec<(String, RemoteEvent)> = rows
+            .iter()
+            .filter_map(|r| serde_json::from_str::<RemoteEvent>(&r.get::<String, _>("body")).ok().map(|e| (r.get::<String, _>("calendar_external_id"), e)))
+            .filter(|(_, e)| e.series_external_id.as_deref() == Some(series.as_str()) && (scope == "all" || e.starts_at >= event.starts_at))
+            .collect();
+        out.sort_by_key(|(_, e)| e.starts_at);
+        Ok(out)
+    }
+
+    pub async fn put_remote_event(&self, calendar_external_id: &str, event_external_id: &str, event: &NewRemoteEvent, scope: &str) -> Result<RemoteEvent, String> {
+        self.refuse(true).await?;
+        let calendar = self.mock.calendars().into_iter().find(|c| c.external_id == calendar_external_id).ok_or_else(|| "No such mock calendar".to_string())?;
+        if !calendar.can_write {
+            return Err(format!("{} is read only", calendar.name));
+        }
+        let (_, current) = self.get_event(event_external_id).await?.ok_or_else(|| format!("404 Not Found: the event {} does not exist on the server", event_external_id))?;
+        let shift = event.starts_at - current.starts_at;
+        let length = event.ends_at - event.starts_at;
+        let mut answer = None;
+        for (calendar, mut member) in self.series_of(event_external_id, scope).await? {
+            member.title = event.title.clone();
+            member.notes = event.notes.clone();
+            member.location = event.location.clone();
+            member.starts_at = member.starts_at + shift;
+            member.ends_at = member.starts_at + length;
+            member.all_day = event.all_day;
+            member.attendees = event.attendees.clone();
+            member.recurrence = event.recurrence.clone().or(member.recurrence);
+            member.colour = event.colour.clone().or(member.colour);
+            if event.online_meeting && member.online_meeting_url.is_none() {
+                member.online_meeting_url = Some(self.mock.meeting_url(&member.external_id));
+            }
+            member.updated_at = Utc::now();
+            self.put_event(&calendar, &member).await?;
+            if member.external_id == event_external_id {
+                answer = Some(member);
+            }
+        }
+        answer.ok_or_else(|| "The mock server lost the event it changed".to_string())
+    }
+
+    pub async fn delete_event(&self, event_external_id: &str, scope: &str) -> Result<(), String> {
+        self.refuse(true).await?;
+        for (_, member) in self.series_of(event_external_id, scope).await? {
+            sqlx::query("DELETE FROM mock_server_event WHERE account = ?1 AND external_id = ?2").bind(&self.account).bind(&member.external_id).execute(self.pool).await.map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    pub async fn free_busy(&self, emails: &[String], from: DateTime<Utc>, to: DateTime<Utc>) -> Result<Vec<crate::providers::traits::RemoteFreeBusy>, String> {
+        self.refuse(false).await?;
+        let rows: Vec<String> = sqlx::query_scalar("SELECT body FROM mock_server_event WHERE account = ?1").bind(&self.account).fetch_all(self.pool).await.map_err(|e| e.to_string())?;
+        let events: Vec<RemoteEvent> = rows.iter().filter_map(|b| serde_json::from_str::<RemoteEvent>(b).ok()).filter(|e| !e.cancelled && e.ends_at > from && e.starts_at < to).collect();
+        Ok(emails
+            .iter()
+            .map(|email| {
+                let wanted = email.to_lowercase();
+                let mut busy: Vec<(DateTime<Utc>, DateTime<Utc>)> = events.iter().filter(|e| e.attendees.iter().any(|a| a.eq_ignore_ascii_case(&wanted)) || e.organizer.as_deref().map(|o| o.eq_ignore_ascii_case(&wanted)).unwrap_or(false)).map(|e| (e.starts_at, e.ends_at)).collect();
+                busy.sort();
+                crate::providers::traits::RemoteFreeBusy { email: email.clone(), busy }
+            })
+            .collect())
     }
 
     async fn get_setting(&self, key: &str) -> Result<Option<Value>, String> {

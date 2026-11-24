@@ -1,15 +1,29 @@
 <script lang="ts">
   import Icon from '@iconify/svelte'
-  import { untrack } from 'svelte'
-  import { modalsClose } from '$lib/modals'
+  import { onMount, untrack } from 'svelte'
   import { api, providersStore } from '$lib/tauri'
   import type { Message } from '$lib/tauri/types'
   import type { EmailComposeModalData } from '$lib/types'
   import { Button, Kbd, Select, Sheet } from '$lib/components/ui'
   import { formatDate, t, type MessageKey } from '$lib/i18n.svelte'
 
+  interface Props extends Omit<EmailComposeModalData, 'original_message' | 'conversation_id'> {
+    conversation_id?: string | null
+    original_message_id?: string | null
+    onclose: () => void
+  }
 
-  let { mode, original_message, to: initialTo, subject: initialSubject, conversation_id, provider_id: initialProviderId, body: initialBody, cc: initialCc, bcc: initialBcc, references }: EmailComposeModalData = $props()
+  let { mode, original_message_id = null, to: initialTo, subject: initialSubject, conversation_id, provider_id: initialProviderId, body: initialBody, cc: initialCc, bcc: initialBcc, references, onclose }: Props = $props()
+
+  let original_message = $state<Message | null>(null)
+
+  onMount(() => {
+    if (!original_message_id || !conversation_id) return
+    api
+      .getConversationMessages([conversation_id])
+      .then((loaded) => (original_message = loaded.find((m) => m.id === original_message_id) ?? null))
+      .catch((error) => (failure = String(error)))
+  })
 
   type Field = 'to' | 'cc' | 'bcc'
 
@@ -120,7 +134,7 @@
     }
   }
 
-  const canSend = $derived(!isSending && chips.to.length > 0 && (mode === 'forward' ? !!original_message : !!references?.forward_of || body.trim().length > 0))
+  const canSend = $derived(!isSending && chips.to.length > 0 && (mode === 'forward' ? !!original_message : !!references?.forward_of || body.trim().length > 0) && (!original_message_id || !!original_message))
   const forwardedFiles = $derived(mode === 'forward' ? (original_message?.attachments ?? []).filter((a) => !a.is_inline).map((a) => a.name) : [])
 
   async function handleSend() {
@@ -146,7 +160,7 @@
         },
         { surface: 'compose', conversation_id: target || null, draft }
       )
-      modalsClose()
+      onclose()
     } catch (error) {
       failure = String(error)
       isSending = false
@@ -160,7 +174,7 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-<Sheet label={t('modals.compose.label')} width="44rem" testid="email-compose" onclose={modalsClose}>
+<Sheet label={t('modals.compose.label')} width="44rem" testid="email-compose" onclose={onclose}>
   <div class="flex flex-col px-5 pt-4">
     <h2 class="pb-2 text-[15px] font-semibold tracking-tight text-ink">{title}</h2>
     {#each ['to', 'cc', 'bcc'] as const as target (target)}

@@ -1,12 +1,12 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Utc, Duration};
+use chrono::{DateTime, Local, NaiveDate, Utc, Duration};
 use reqwest::Client;
 use serde_json::Value;
 use base64::{Engine as _, engine::general_purpose::{STANDARD, URL_SAFE, URL_SAFE_NO_PAD}};
 use crate::providers::traits::{
     ProviderTrait, ConversationType, MessageType,
     ResponseConversation, ResponseMessage, ResponseUser, ConnectionIdentity, ResponseAttachment, OutgoingMessage, OutgoingAttachment,
-    RemoteCalendar, RemoteEvent, NewRemoteEvent, Delta, RemoteChange,
+    RemoteCalendar, RemoteEvent, NewRemoteEvent, RemoteFreeBusy, Delta, RemoteChange,
     RemoteAlias, RemoteAutoReply, RemoteSearch
 };
 use crate::providers::models::{Delivery, Provider, ProviderCapabilities, ProviderAuth};
@@ -246,9 +246,24 @@ impl GoogleProvider {
         }
     }
 
+    pub const COLOURS: [(&str, &str); 11] = [("1", "#7986cb"), ("2", "#33b679"), ("3", "#8e24aa"), ("4", "#e67c73"), ("5", "#f6bf26"), ("6", "#f4511e"), ("7", "#039be5"), ("8", "#616161"), ("9", "#3f51b5"), ("10", "#0b8043"), ("11", "#d50000")];
+
+    pub fn colour_of(id: Option<&str>) -> Option<String> {
+        id.and_then(|id| Self::COLOURS.iter().find(|(k, _)| *k == id).map(|(_, hex)| hex.to_string()))
+    }
+
+    pub fn colour_id(hex: &str) -> Option<&'static str> {
+        Self::COLOURS.iter().find(|(_, h)| h.eq_ignore_ascii_case(hex)).map(|(k, _)| *k)
+    }
+
     pub fn google_event(item: &Value) -> Option<RemoteEvent> {
+        let cancelled = item["status"].as_str() == Some("cancelled");
         let all_day = item["start"]["date"].is_string();
-        let starts_at = Self::parse_calendar_datetime(&item["start"])?;
+        let starts_at = match Self::parse_calendar_datetime(&item["start"]) {
+            Some(at) => at,
+            None if cancelled => DateTime::<Utc>::default(),
+            None => return None,
+        };
         let ends_at = Self::parse_calendar_datetime(&item["end"]).unwrap_or(starts_at);
         let attendees = item["attendees"].as_array().cloned().unwrap_or_default();
         let join = item["hangoutLink"].as_str().map(String::from).or_else(|| {
@@ -267,30 +282,40 @@ impl GoogleProvider {
             organizer: item["organizer"]["email"].as_str().map(|e| e.to_lowercase()),
             response_status: attendees.iter().find(|a| a["self"].as_bool() == Some(true)).and_then(|a| a["responseStatus"].as_str()).map(String::from),
             online_meeting_url: join,
-            cancelled: item["status"].as_str() == Some("cancelled"),
+            cancelled,
             updated_at: item["updated"].as_str().and_then(|s| DateTime::parse_from_rfc3339(s).ok()).map(|d| d.with_timezone(&Utc)).unwrap_or(starts_at),
+            recurrence: item["recurrence"].as_array().and_then(|rules| rules.iter().find_map(|r| r.as_str().and_then(|r| r.strip_prefix("RRULE:")).map(String::from))),
+            series_external_id: item["recurringEventId"].as_str().map(String::from),
+            colour: Self::colour_of(item["colorId"].as_str()),
         })
     }
 
+    pub fn google_time(all_day: bool, at: DateTime<Utc>) -> Value {
+        if all_day {
+            let day = (at.with_timezone(&Local) + Duration::hours(12)).date_naive();
+            serde_json::json!({ "date": day.format("%Y-%m-%d").to_string() })
+        } else {
+            serde_json::json!({ "dateTime": at.to_rfc3339(), "timeZone": crate::models::event::local_zone() })
+        }
+    }
+
     pub fn google_event_body(event: &NewRemoteEvent, request_id: &str) -> Value {
-        let time = |at: DateTime<Utc>, end: bool| {
-            if event.all_day {
-                let day = if end && at.time() == chrono::NaiveTime::MIN { at.date_naive() } else if end { at.date_naive() + Duration::days(1) } else { at.date_naive() };
-                serde_json::json!({ "date": day.format("%Y-%m-%d").to_string() })
-            } else {
-                serde_json::json!({ "dateTime": at.to_rfc3339(), "timeZone": "UTC" })
-            }
-        };
         let mut body = serde_json::json!({
             "summary": event.title,
             "description": event.notes,
             "location": event.location,
-            "start": time(event.starts_at, false),
-            "end": time(event.ends_at, true),
+            "start": Self::google_time(event.all_day, event.starts_at),
+            "end": Self::google_time(event.all_day, event.ends_at),
             "attendees": event.attendees.iter().map(|a| serde_json::json!({ "email": a })).collect::<Vec<_>>(),
         });
         if event.online_meeting {
             body["conferenceData"] = serde_json::json!({ "createRequest": { "requestId": request_id, "conferenceSolutionKey": { "type": "hangoutsMeet" } } });
+        }
+        if let Some(rule) = event.recurrence.as_deref().filter(|r| !r.trim().is_empty()) {
+            body["recurrence"] = serde_json::json!([format!("RRULE:{}", rule.trim())]);
+        }
+        if let Some(id) = event.colour.as_deref().and_then(Self::colour_id) {
+            body["colorId"] = Value::String(id.to_string());
         }
         body
     }
@@ -344,8 +369,8 @@ impl GoogleProvider {
             .map(|dt| dt.with_timezone(&Utc))
             .or_else(|| {
                 dt_obj["date"].as_str()
-                    .and_then(|s| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").ok())
-                    .map(|d| d.and_hms_opt(0, 0, 0).unwrap().and_utc())
+                    .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok())
+                    .map(crate::models::event::local_date_start)
             })
     }
 
@@ -763,29 +788,30 @@ impl ProviderTrait for GoogleProvider {
         Ok(data["items"].as_array().cloned().unwrap_or_default().iter().map(Self::google_calendar).collect())
     }
 
-    async fn get_calendar_events(&self, auth: &ProviderAuth, calendar_external_id: &str, from: DateTime<Utc>, to: DateTime<Utc>) -> Result<Vec<RemoteEvent>, String> {
-        let base = format!(
-            "{}/calendars/{}/events?timeMin={}&timeMax={}&singleEvents=true&orderBy=startTime&maxResults=250",
-            self.calendar,
-            urlencoding::encode(calendar_external_id),
-            urlencoding::encode(&from.to_rfc3339()),
-            urlencoding::encode(&to.to_rfc3339())
-        );
+    async fn get_calendar_events(&self, auth: &ProviderAuth, calendar_external_id: &str, from: DateTime<Utc>, to: DateTime<Utc>, cursor: Option<&str>) -> Result<(Vec<RemoteEvent>, Option<String>), String> {
+        let base = format!("{}/calendars/{}/events?singleEvents=true&maxResults=250", self.calendar, urlencoding::encode(calendar_external_id));
+        let base = match cursor {
+            Some(token) => format!("{}&syncToken={}", base, urlencoding::encode(token)),
+            None => format!("{}&timeMin={}&timeMax={}", base, urlencoding::encode(&from.to_rfc3339()), urlencoding::encode(&to.to_rfc3339())),
+        };
         let mut events = Vec::new();
-        let mut token: Option<String> = None;
-        for _ in 0..20 {
-            let url = match &token {
+        let mut page: Option<String> = None;
+        let mut sync: Option<String> = None;
+        for _ in 0..40 {
+            let url = match &page {
                 Some(t) => format!("{}&pageToken={}", base, urlencoding::encode(t)),
                 None => base.clone(),
             };
             let data = self.get_json(auth, &url).await?;
             events.extend(data["items"].as_array().cloned().unwrap_or_default().iter().filter_map(Self::google_event));
-            token = data["nextPageToken"].as_str().map(String::from);
-            if token.is_none() {
+            sync = data["nextSyncToken"].as_str().map(String::from).or(sync);
+            page = data["nextPageToken"].as_str().map(String::from);
+            if page.is_none() {
                 break;
             }
         }
-        Ok(events)
+        events.sort_by_key(|e| e.starts_at);
+        Ok((events, sync))
     }
 
     async fn post_calendar_event(&self, auth: &ProviderAuth, calendar_external_id: &str, event: &NewRemoteEvent) -> Result<RemoteEvent, String> {
@@ -795,7 +821,81 @@ impl ProviderTrait for GoogleProvider {
         Self::google_event(&created).ok_or_else(|| "Google returned an event it could not describe".to_string())
     }
 
-    async fn put_calendar_response(&self, auth: &ProviderAuth, calendar_external_id: &str, event_external_id: &str, response: &str) -> Result<RemoteEvent, String> {
+    async fn put_calendar_event(&self, auth: &ProviderAuth, calendar_external_id: &str, event_external_id: &str, event: &NewRemoteEvent, scope: &str) -> Result<RemoteEvent, String> {
+        let events = format!("{}/calendars/{}/events", self.calendar, urlencoding::encode(calendar_external_id));
+        let query = "?conferenceDataVersion=1&sendUpdates=all";
+        let instance = Self::google_event(&self.get_json(auth, &format!("{}/{}", events, urlencoding::encode(event_external_id))).await?).ok_or_else(|| "Google returned an event it could not describe".to_string())?;
+        let mut body = Self::google_event_body(event, &uuid::Uuid::new_v4().to_string());
+        if instance.online_meeting_url.is_some() {
+            if let Some(fields) = body.as_object_mut() {
+                fields.remove("conferenceData");
+            }
+        }
+        let described = |value: Value| Self::google_event(&value).ok_or_else(|| "Google returned an event it could not describe".to_string());
+        match (scope, instance.series_external_id.clone()) {
+            ("all", Some(master_id)) => {
+                let master_url = format!("{}/{}", events, urlencoding::encode(&master_id));
+                let master = described(self.get_json(auth, &master_url).await?)?;
+                let shift = event.starts_at - instance.starts_at;
+                let starts = master.starts_at + shift;
+                let ends = starts + (event.ends_at - event.starts_at);
+                body["start"] = Self::google_time(event.all_day, starts);
+                body["end"] = Self::google_time(event.all_day, ends);
+                described(self.send_json(auth, reqwest::Method::PATCH, &format!("{}{}", master_url, query), &body).await?)
+            }
+            ("following", Some(master_id)) => {
+                let master_url = format!("{}/{}", events, urlencoding::encode(&master_id));
+                let master_json = self.get_json(auth, &master_url).await?;
+                let rules: Vec<String> = master_json["recurrence"].as_array().cloned().unwrap_or_default().iter().filter_map(|r| r.as_str().map(String::from)).collect();
+                let until = (instance.starts_at - Duration::seconds(1)).format("%Y%m%dT%H%M%SZ").to_string();
+                let cut: Vec<String> = rules.iter().map(|r| match r.strip_prefix("RRULE:") {
+                    Some(rule) => format!("RRULE:{}", crate::services::calendar_service::rrule_with_until(rule, Some(&until))),
+                    None => r.clone(),
+                }).collect();
+                self.send_json(auth, reqwest::Method::PATCH, &format!("{}{}", master_url, query), &serde_json::json!({ "recurrence": cut })).await?;
+                let rule = event.recurrence.clone().or_else(|| rules.iter().find_map(|r| r.strip_prefix("RRULE:").map(|rule| crate::services::calendar_service::rrule_with_until(rule, None))));
+                if let Some(rule) = rule {
+                    body["recurrence"] = serde_json::json!([format!("RRULE:{}", rule)]);
+                }
+                if event.online_meeting && instance.online_meeting_url.is_some() {
+                    body["conferenceData"] = serde_json::json!({ "createRequest": { "requestId": uuid::Uuid::new_v4().to_string(), "conferenceSolutionKey": { "type": "hangoutsMeet" } } });
+                }
+                described(self.post_json(auth, &format!("{}{}", events, query), &body).await?)
+            }
+            _ => {
+                if let Some(fields) = body.as_object_mut() {
+                    fields.remove("recurrence");
+                }
+                described(self.send_json(auth, reqwest::Method::PATCH, &format!("{}/{}{}", events, urlencoding::encode(event_external_id), query), &body).await?)
+            }
+        }
+    }
+
+    async fn delete_calendar_event(&self, auth: &ProviderAuth, calendar_external_id: &str, event_external_id: &str, scope: &str) -> Result<(), String> {
+        let events = format!("{}/calendars/{}/events", self.calendar, urlencoding::encode(calendar_external_id));
+        let instance = Self::google_event(&self.get_json(auth, &format!("{}/{}", events, urlencoding::encode(event_external_id))).await?).ok_or_else(|| "Google returned an event it could not describe".to_string())?;
+        match (scope, instance.series_external_id.clone()) {
+            ("all", Some(master_id)) => {
+                self.send_json(auth, reqwest::Method::DELETE, &format!("{}/{}?sendUpdates=all", events, urlencoding::encode(&master_id)), &Value::Null).await.map(|_| ())
+            }
+            ("following", Some(master_id)) => {
+                let master_url = format!("{}/{}", events, urlencoding::encode(&master_id));
+                let master_json = self.get_json(auth, &master_url).await?;
+                let until = (instance.starts_at - Duration::seconds(1)).format("%Y%m%dT%H%M%SZ").to_string();
+                let cut: Vec<String> = master_json["recurrence"].as_array().cloned().unwrap_or_default().iter().filter_map(|r| r.as_str()).map(|r| match r.strip_prefix("RRULE:") {
+                    Some(rule) => format!("RRULE:{}", crate::services::calendar_service::rrule_with_until(rule, Some(&until))),
+                    None => r.to_string(),
+                }).collect();
+                self.send_json(auth, reqwest::Method::PATCH, &format!("{}?sendUpdates=all", master_url), &serde_json::json!({ "recurrence": cut })).await.map(|_| ())
+            }
+            _ => self.send_json(auth, reqwest::Method::DELETE, &format!("{}/{}?sendUpdates=all", events, urlencoding::encode(event_external_id)), &Value::Null).await.map(|_| ()),
+        }
+    }
+
+    async fn put_calendar_response(&self, auth: &ProviderAuth, calendar_external_id: &str, event_external_id: &str, response: &str, _comment: Option<&str>, proposed: Option<(DateTime<Utc>, DateTime<Utc>)>) -> Result<RemoteEvent, String> {
+        if proposed.is_some() {
+            return Err("Google Calendar cannot take a proposed new time; answer the invitation and write to the organiser instead".to_string());
+        }
         let status = Self::response_status(response)?;
         let url = format!("{}/calendars/{}/events/{}", self.calendar, urlencoding::encode(calendar_external_id), urlencoding::encode(event_external_id));
         let event = self.get_json(auth, &url).await?;
@@ -803,6 +903,35 @@ impl ProviderTrait for GoogleProvider {
         let response = crate::providers::http::send(self.client.patch(format!("{}?sendUpdates=all", url)).bearer_auth(&auth.access_token).json(&serde_json::json!({ "attendees": attendees }))).await?;
         let answered = Self::calendar_json(response).await?;
         Self::google_event(&answered).ok_or_else(|| "Google returned an event it could not describe".to_string())
+    }
+
+    async fn get_free_busy(&self, auth: &ProviderAuth, emails: &[String], from: DateTime<Utc>, to: DateTime<Utc>) -> Result<Vec<RemoteFreeBusy>, String> {
+        if emails.is_empty() {
+            return Ok(Vec::new());
+        }
+        let body = serde_json::json!({
+            "timeMin": from.to_rfc3339(),
+            "timeMax": to.to_rfc3339(),
+            "items": emails.iter().map(|e| serde_json::json!({ "id": e })).collect::<Vec<_>>(),
+        });
+        let data = self.post_json(auth, &format!("{}/freeBusy", self.calendar), &body).await?;
+        Ok(emails
+            .iter()
+            .map(|email| {
+                let busy = data["calendars"][email]["busy"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default()
+                    .iter()
+                    .filter_map(|b| {
+                        let start = DateTime::parse_from_rfc3339(b["start"].as_str()?).ok()?.with_timezone(&Utc);
+                        let end = DateTime::parse_from_rfc3339(b["end"].as_str()?).ok()?.with_timezone(&Utc);
+                        Some((start, end))
+                    })
+                    .collect();
+                RemoteFreeBusy { email: email.clone(), busy }
+            })
+            .collect())
     }
 
     async fn get_people(&self, auth: &ProviderAuth) -> Result<Vec<ResponseUser>, String> {
@@ -1070,7 +1199,8 @@ mod tests {
         assert_eq!(signing.online_meeting_url.as_deref(), Some("https://meet.google.com/abc-defg-hij"));
         let cabin = GoogleProvider::google_event(&items[1]).unwrap();
         assert!(cabin.all_day);
-        assert_eq!(cabin.ends_at.to_rfc3339(), "2026-10-25T00:00:00+00:00");
+        assert_eq!(cabin.starts_at, crate::models::event::local_date_start(NaiveDate::from_ymd_opt(2026, 10, 23).unwrap()));
+        assert_eq!(cabin.ends_at, crate::models::event::local_date_start(NaiveDate::from_ymd_opt(2026, 10, 25).unwrap()));
         assert!(GoogleProvider::google_event(&items[2]).unwrap().cancelled);
         assert_eq!(GoogleProvider::google_event(&items[3]).unwrap().online_meeting_url.as_deref(), Some("https://meet.google.com/xyz-board"));
     }
@@ -1084,11 +1214,15 @@ mod tests {
         assert_eq!(body["attendees"][0]["email"], "anna.berg@client.example");
         assert_eq!(body["conferenceData"]["createRequest"]["requestId"], "req-1");
         assert_eq!(body["conferenceData"]["createRequest"]["conferenceSolutionKey"]["type"], "hangoutsMeet");
-        let day = NewRemoteEvent { title: "Off".into(), starts_at: at("2026-10-23T00:00:00Z"), ends_at: at("2026-10-24T00:00:00Z"), all_day: true, ..Default::default() };
+        let on = |y: i32, m: u32, d: u32| crate::models::event::local_date_start(NaiveDate::from_ymd_opt(y, m, d).unwrap());
+        let day = NewRemoteEvent { title: "Off".into(), starts_at: on(2026, 10, 23), ends_at: on(2026, 10, 24), all_day: true, recurrence: Some("FREQ=WEEKLY;BYDAY=FR".into()), colour: Some("#0b8043".into()), ..Default::default() };
         let body = GoogleProvider::google_event_body(&day, "req-2");
         assert_eq!(body["start"]["date"], "2026-10-23");
         assert_eq!(body["end"]["date"], "2026-10-24");
+        assert_eq!(body["recurrence"], serde_json::json!(["RRULE:FREQ=WEEKLY;BYDAY=FR"]));
+        assert_eq!(body["colorId"], "10");
         assert!(body.get("conferenceData").is_none());
+        assert_eq!(body["start"]["date"], GoogleProvider::google_time(true, on(2026, 10, 23) + Duration::hours(1))["date"]);
     }
 
     #[tokio::test]
@@ -1214,7 +1348,7 @@ mod tests {
             let mut answered = fixture("google/event-invited.json");
             answered["attendees"][1]["responseStatus"] = json!("tentative");
             Mock::given(method("PATCH")).and(path(at)).and(query_param("sendUpdates", "all")).respond_with(ResponseTemplate::new(200).set_body_json(answered)).mount(&server).await;
-            let event = google(&server).put_calendar_response(&auth(), "primary", "ev-9", "tentativelyAccepted").await.unwrap();
+            let event = google(&server).put_calendar_response(&auth(), "primary", "ev-9", "tentativelyAccepted", None, None).await.unwrap();
             assert_eq!(event.response_status.as_deref(), Some("tentative"));
             let patched = &bodies(&server, "PATCH", at).await[0];
             assert_eq!(patched["attendees"][0]["responseStatus"], "accepted");

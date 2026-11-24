@@ -162,7 +162,7 @@ pub fn spawn_retry(app: AppHandle) {
             tokio::time::sleep(std::time::Duration::from_secs(30)).await;
             let Some(service) = app.try_state::<crate::ChatnipService>() else { continue };
             if let Err(e) = retry_waiting(service.db(), &app).await {
-                eprintln!("Waiting sends were not retried: {}", e);
+                log::warn!("Waiting sends were not retried: {}", e);
             }
         }
     });

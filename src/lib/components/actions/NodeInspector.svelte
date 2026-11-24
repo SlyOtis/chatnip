@@ -5,7 +5,8 @@
   import SchemaControls from './SchemaControls.svelte'
   import SignatureForm from './SignatureForm.svelte'
   import ReferencePanel from './ReferencePanel.svelte'
-  import PromptEditor from './PromptEditor.svelte'
+  import type { PromptEditorProps, PromptEditorResult } from './PromptEditor.svelte'
+  import { openDialog } from '$lib/dialog'
   import { t, type MessageKey } from '$lib/i18n.svelte'
   import type { ActionCatalog, ActionDiagnostic, ActionGraph, ActionNode, ActionPort, ConversationType, GroupQuery, PromptOverride, TriggerConfig, TriggerDirection, TriggerOn } from '$lib/tauri/types'
   import { ACTION, BUILTIN, chatOf, configSchemaOf, configValueOf, editable, iconOf, kindLabel, label, NODE_SCRIPT, NODE_TRIGGER, portsOf, presenterKind, problemsFor, promptsUsed, requirementsFor, resolvePrompt, triggerOf, withPrompt, withReturns, withValue, type Owner } from '$lib/actions'
@@ -42,7 +43,12 @@
 
   let editor = $state<CodeEditor | null>(null)
   let showReference = $state(false)
-  let editing = $state<string | null>(null)
+  async function editPrompt(key: string) {
+    const base = catalog?.prompts.find((p) => p.key === key)
+    if (!base) return
+    const result = await openDialog<PromptEditorResult, PromptEditorProps>('prompt-editor', { base_key: key, override: overrides[key] ?? null, node: node.label || node.id, note: null }, { width: 832, height: 720, label: t('actions.prompt.label', { name: base.name }) })
+    if (result) onchange(withPrompt(node, key, result.override))
+  }
 
   const ports = $derived(portsOf(node, catalog, owner) ?? { inputs: [], outputs: [] })
   const finals = $derived(signature.filter((p) => p.node === node.id))
@@ -61,7 +67,6 @@
   const overrides = $derived((node.config?.prompts ?? {}) as Record<string, PromptOverride>)
   const code = $derived(node.type === NODE_SCRIPT ? node.body : node.type.startsWith(BUILTIN) ? (catalog?.builtins.find((b) => `${BUILTIN}${b.key}` === node.type)?.body ?? node.body) : '')
   const used = $derived(promptsUsed(code).map((key) => ({ key, base: catalog?.prompts.find((p) => p.key === key) ?? null, content: catalog?.content_prompts.find((p) => p.id === key || p.name.toLowerCase() === key.toLowerCase()) ?? null })))
-  const editingBase = $derived(editing ? (catalog?.prompts.find((p) => p.key === editing) ?? null) : null)
 
   const ON_OPTIONS: { value: TriggerOn; label: string }[] = $derived([
     { value: 'arrival', label: t('actions.inspector.on.arrival') },
@@ -175,7 +180,7 @@
         {@const custom = !!overrides[key]}
         {@const linked = overrides[key]?.content_id ? catalog?.content_prompts.find((p) => p.id === overrides[key]?.content_id) : undefined}
         {#if base}
-          <button type="button" class="grid h-8 grid-cols-[1.5rem_minmax(0,1fr)_auto] items-center rounded-[0.375rem] px-1 text-left text-[13px] text-ink-2 hover:bg-paper-3 hover:text-ink" onclick={() => (editing = key)}>
+          <button type="button" class="grid h-8 grid-cols-[1.5rem_minmax(0,1fr)_auto] items-center rounded-[0.375rem] px-1 text-left text-[13px] text-ink-2 hover:bg-paper-3 hover:text-ink" onclick={() => editPrompt(key)}>
             <Icon icon={linked ? 'lucide:library' : 'lucide:message-square-text'} class="text-[14px] text-ink-3" />
             <span class="overflow-hidden text-ellipsis whitespace-nowrap">{linked ? linked.name : base.name}</span>
             <span class="font-mono text-[11px] {custom ? 'text-accent' : 'text-ink-3'}">{linked ? t('content.title') : custom ? t('actions.inspector.custom') : t('actions.inspector.default')}</span>
@@ -421,8 +426,3 @@
   {/if}
   </fieldset>
 </div>
-
-{#if editing && editingBase}
-  {@const key = editing}
-  <PromptEditor prompt={resolvePrompt(editingBase, overrides[key], catalog?.content_prompts ?? [])} base={editingBase} node={node.label || node.id} contentId={overrides[key]?.content_id ?? null} contentPrompts={catalog?.content_prompts ?? []} onsave={(override) => { onchange(withPrompt(node, key, override)); editing = null }} onclose={() => (editing = null)} />
-{/if}

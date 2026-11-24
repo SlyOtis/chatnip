@@ -1,20 +1,36 @@
 <script lang="ts">
   import Icon from '@iconify/svelte'
-  import { untrack } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import { api, conversationsById } from '$lib/tauri'
-  import type { ChatSource, Delivery } from '$lib/tauri/types'
+  import type { ChatSource, Delivery, Message } from '$lib/tauri/types'
   import { Button, Kbd, Sheet } from '$lib/components/ui'
   import ProviderIcon from '$lib/components/icons/ProviderIcon.svelte'
   import SourcePicker from '$lib/components/conversation/SourcePicker.svelte'
-  import { closeForward, deliveryFor, forwarding, replyPreview } from '$lib/reply.svelte'
+  import { deliveryFor, orderForForward, replyPreview } from '$lib/reply.svelte'
   import { formatDate, t, type MessageKey } from '$lib/i18n.svelte'
 
-  let sources = $state<ChatSource[]>(untrack(() => forwarding.targets.map((id) => ({ kind: 'conversation' as const, id }))))
-  let comment = $state(untrack(() => forwarding.comment))
+  interface Props {
+    conversation_id: string
+    message_ids: string[]
+    comment?: string
+    targets?: string[]
+    onclose: () => void
+  }
+
+  let { conversation_id, message_ids, comment: initialComment = '', targets: initialTargets = [], onclose }: Props = $props()
+
+  let sources = $state<ChatSource[]>(untrack(() => initialTargets.map((id) => ({ kind: 'conversation' as const, id }))))
+  let comment = $state(untrack(() => initialComment))
   let sending = $state(false)
   let error = $state<string | null>(null)
+  let messages = $state<Message[]>([])
 
-  const messages = $derived(forwarding.messages)
+  onMount(() => {
+    api
+      .getConversationMessages([conversation_id])
+      .then((loaded) => (messages = orderForForward(loaded.filter((m) => message_ids.includes(m.id)))))
+      .catch((e) => (error = String(e)))
+  })
   const previews = $derived(messages.map((m) => ({ message: m, preview: replyPreview(m, t('common.unknown')) })))
   const targets = $derived(sources.filter((s) => s.kind === 'conversation' && s.id).map((s) => $conversationsById.get(s.id ?? '')).filter((c): c is NonNullable<typeof c> => !!c))
   const canSend = $derived(!sending && messages.length > 0 && targets.length > 0)
@@ -33,7 +49,7 @@
     try {
       const ids = targets.map((c) => c.id)
       await api.postMessageForward({ message_ids: messages.map((m) => m.id), targets: ids.map((id) => ({ conversation_id: id })), comment: comment.trim() || null }, { surface: 'forward', conversation_id: messages[0]?.conversation_id ?? null, draft: { messages: $state.snapshot(messages), comment, targets: ids } })
-      closeForward()
+      onclose()
     } catch (e) {
       error = String(e)
     } finally {
@@ -51,7 +67,7 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-<Sheet testid="forward-dialog" label={t('conversation.forward.title', { count: messages.length })} width="40rem" onclose={closeForward}>
+<Sheet testid="forward-dialog" label={t('conversation.forward.title', { count: messages.length })} width="40rem" onclose={onclose}>
   <div class="flex flex-col gap-3 px-5 pb-2 pt-4">
     <h2 class="text-[15px] font-semibold tracking-tight text-ink">{t('conversation.forward.title', { count: messages.length })}</h2>
     <section class="flex flex-col gap-1.5" aria-label={t('conversation.forward.preview')}>

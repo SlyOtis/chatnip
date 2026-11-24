@@ -1,26 +1,34 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { getContext, onMount } from 'svelte'
   import { api } from '$lib/tauri'
   import type { ContentItem, WorkspaceEmoji } from '$lib/tauri/types'
   import { loadRecent, saveRecent, pushRecent, contentSrc, readFileAsBase64, RECENT_EMOJI_KEY, reactionUses, loadReactionUses, quickReactions } from '$lib/media'
   import { canonicalEmoji, customSrc, getEmojiGroups, groupWorkspaceEmoji, loadWorkspaceEmoji, searchEmoji, toneModifier, withSkinTone, workspaceEmoji, type StandardEmoji } from '$lib/emoji'
   import { providerIcon } from '$lib/providerIcons'
-  import { anchored, type Align, type Box, type Side } from '$lib/popover'
+  import type { Align, Box, Side } from '$lib/popover'
+  import { openDialog } from '$lib/dialog'
   import { Field, IconButton, Sheet } from '$lib/components/ui'
   import EmojiGlyph from '$lib/components/shared/EmojiGlyph.svelte'
   import { t, type MessageKey } from '$lib/i18n.svelte'
 
+  type Pick = { emoji: string } | { item: ContentItem }
+
   interface Props {
-    onselect: (emoji: string) => void;
+    onselect?: (emoji: string) => void;
     oncontent?: (item: ContentItem) => void;
-    onclose: () => void;
+    onclose?: () => void;
+    onresult?: (result: Pick) => void;
     at?: Box | (() => Box | null) | null;
     side?: Side;
     align?: Align;
     providerId?: string | null;
+    content?: boolean;
   }
 
-  let { onselect, oncontent, onclose, at = null, side = 'below', align = 'end', providerId = null }: Props = $props()
+  let { onselect, oncontent, onclose, onresult, at = null, side = 'below', align = 'end', providerId = null, content = false }: Props = $props()
+
+  const inDialog = getContext<boolean | undefined>('dialog') === true
+  const withContent = $derived(inDialog ? content : !!oncontent)
   const frequent = $derived(quickReactions($reactionUses, [], 16))
   let custom = $state<ContentItem[]>([])
   let custom_failure = $state<string | null>(null)
@@ -88,7 +96,7 @@
     const canonical = canonicalEmoji(code)
     recent_emojis = pushRecent(recent_emojis, canonical)
     saveRecent(recent_emojis, RECENT_EMOJI_KEY)
-    onselect(canonical)
+    onresult?.({ emoji: canonical })
   }
 
   function standardCode(emoji: StandardEmoji): string {
@@ -100,7 +108,7 @@
   }
 
   async function loadCustom() {
-    if (!oncontent) return
+    if (!withContent) return
     try {
       custom = await api.getContent('emoji')
     } catch (error) {
@@ -122,6 +130,16 @@
   }
 
   onMount(() => {
+    if (!inDialog) {
+      openDialog<Pick>('emoji-picker', { providerId, content: !!oncontent }, { width: 352, height: 460, label: t('app.emoji.title') })
+        .then((result) => {
+          if (!result) return
+          if ('emoji' in result) onselect?.(result.emoji)
+          else oncontent?.(result.item)
+        })
+        .finally(() => onclose?.())
+      return
+    }
     loadCustom()
     loadReactionUses().catch(() => {})
     loadWorkspaceEmoji().catch(() => {})
@@ -146,7 +164,7 @@
     for (const workspace of workspaces) {
       categories.push({ category: `workspace-${workspace.provider_id}`, title: t('app.emoji.workspace', { name: workspace.provider_name }), icon: providerIcon(workspace.provider_type), workspace: workspace.emojis })
     }
-    if (oncontent) categories.push({ category: 'custom', title: t('app.emoji.custom'), icon: 'lucide:image', content: true })
+    if (withContent) categories.push({ category: 'custom', title: t('app.emoji.custom'), icon: 'lucide:image', content: true })
     return categories
   })
 
@@ -167,8 +185,9 @@
   const cell = 'flex size-9 items-center justify-center rounded-[0.5rem] text-[18px] hover:bg-paper-3'
 </script>
 
-<div bind:this={picker_el} class="w-80" use:anchored={{ at, side, align, onclose }}>
-  <Sheet label={t('app.emoji.title')} width="20rem" anchored onclose={onclose}>
+{#if inDialog}
+<div bind:this={picker_el} class="flex min-h-0 flex-1 flex-col" data-side={side} data-align={align} data-anchored={at ? '1' : undefined}>
+  <Sheet label={t('app.emoji.title')} width="100%" onclose={() => onclose?.()}>
     <div class="px-2 pt-2">
       <Field bind:value={search_query} size="sm" placeholder={t('app.emoji.search')} autofocus />
     </div>
@@ -189,7 +208,7 @@
       </div>
     {/if}
 
-    <div class="max-h-[18rem] overflow-y-auto px-1.5 py-1.5">
+    <div class="max-h-[60vh] overflow-y-auto px-1.5 py-1.5">
       {#if search_query.trim() && filtered_emojis}
         <div class="grid grid-cols-8 gap-0.5">
           {#each filtered_emojis as match (match.custom ? `${match.custom.provider_id}:${match.name}` : match.name)}
@@ -202,11 +221,11 @@
             </button>
           {/each}
         </div>
-        {#if oncontent && visible_custom.length > 0}
+        {#if withContent && visible_custom.length > 0}
           <p class="px-1 py-1 text-[13px] text-ink-3">{t('app.emoji.custom')}</p>
           <div class="grid grid-cols-8 gap-0.5">
             {#each visible_custom as item (item.id)}
-              <button onclick={() => oncontent?.(item)} class="flex size-9 items-center justify-center rounded-[0.5rem] hover:bg-paper-3" title={item.name}>
+              <button onclick={() => onresult?.({ item })} class="flex size-9 items-center justify-center rounded-[0.5rem] hover:bg-paper-3" title={item.name}>
                 <img src={contentSrc(item)} alt={item.name} class="size-5 object-contain" />
               </button>
             {/each}
@@ -222,7 +241,7 @@
             {#if cat.content}
               <div class="grid grid-cols-8 gap-0.5">
                 {#each custom as item (item.id)}
-                  <button onclick={() => oncontent?.(item)} class="flex size-9 items-center justify-center rounded-[0.5rem] hover:bg-paper-3" title={item.name}>
+                  <button onclick={() => onresult?.({ item })} class="flex size-9 items-center justify-center rounded-[0.5rem] hover:bg-paper-3" title={item.name}>
                     <img src={contentSrc(item)} alt={item.name} class="size-5 object-contain" />
                   </button>
                 {/each}
@@ -263,3 +282,4 @@
     </div>
   </Sheet>
 </div>
+{/if}
