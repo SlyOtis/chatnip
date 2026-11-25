@@ -127,4 +127,9 @@ export default {
   'calendar.grid.resize': 'Drag to change when it ends',
   'calendar.grid.zoomOut': 'Zoom out',
   'calendar.grid.zoomIn': 'Zoom in',
+  'calendar.range.mode': 'Range',
+  'calendar.range.select': 'Select range',
+  'calendar.range.hintDay': 'd',
+  'calendar.range.hintMonth': 'm',
+  'calendar.range.hintYear': 'y',
 } satisfies Dictionary

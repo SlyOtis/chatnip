@@ -75,6 +75,29 @@ async fn navigation_moves_by_the_view_and_today_comes_back() {
 }
 
 #[tokio::test]
+async fn picking_a_range_in_the_header_field_moves_the_grid_to_its_start_and_keeps_the_view() {
+    let app = App::fresh().await;
+    open_calendar(&app).await;
+    app.click(&tid("calendar-title")).await;
+    app.see(&tid("date-range-panel")).await;
+    let shown = app.attr(&format!("{}[aria-selected=\"true\"]", tid("date-range-day")), "data-date").await.unwrap();
+    let month = &shown[..8];
+    let day: u32 = shown[8..].parse().unwrap();
+    let first = if day >= 15 { 5 } else { 20 };
+    let start = format!("{}{:02}", month, first);
+    let end = format!("{}{:02}", month, first + 1);
+    app.click(&sel("date-range-day", "date", &start)).await;
+    app.click(&sel("date-range-day", "date", &end)).await;
+    app.click(&tid("date-range-confirm")).await;
+    app.gone(&tid("date-range-panel")).await;
+    let picked = app.js_with("const [y, m, d] = arguments[0].split('-').map(Number); return new Date(y, m - 1, d).toDateString()", vec![json!(start)]).await;
+    let head = format!(".day-head[data-date={}]", js_string(picked.as_str().unwrap()));
+    app.wait("the week grid moves to the picked start", &format!("document.querySelector({})", js_string(&head))).await;
+    app.see(&sel("calendar-grid", "view", "week")).await;
+    assert_eq!(app.count(&tid("calendar-slot")).await, 24 * 7);
+}
+
+#[tokio::test]
 async fn an_event_in_the_month_view_opens_its_detail_and_not_a_new_event() {
     let app = App::fresh().await;
     open_calendar(&app).await;

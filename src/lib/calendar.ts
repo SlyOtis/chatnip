@@ -2,7 +2,7 @@ import type { BusySpan, CalendarEvent, EventSource, FreeBusy, ProviderCalendar }
 import type { CalendarView } from '$lib/components/calendar/types'
 import { providerIcon, providerLabel } from '$lib/providerIcons'
 import { addDays, sameDay, startOfWeek } from '$lib/dates'
-import { formatDate, t } from '$lib/i18n.svelte'
+import { t } from '$lib/i18n.svelte'
 
 export const LOCAL_TARGET = 'local'
 
@@ -205,20 +205,6 @@ export function navigateDate(view: CalendarView, date: Date, direction: number, 
   else if (view === 'week' || view === 'agenda') next.setDate(next.getDate() + direction * 7 * count)
   else next.setDate(next.getDate() + direction * count)
   return next
-}
-
-function cap(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1)
-}
-
-export function rangeLabel(view: CalendarView, date: Date, count: number, weekStart = 1): string {
-  const { start, end } = windowOf(view, date, count, weekStart)
-  const last = new Date(end.getTime() - 1)
-  if (view === 'year') return count > 1 ? `${start.getFullYear()} – ${last.getFullYear()}` : String(start.getFullYear())
-  if (view === 'quarter') return `Q${Math.floor(start.getMonth() / 3) + 1} ${start.getFullYear()}`
-  if (view === 'month') return count > 1 ? `${cap(formatDate(start, { month: 'short', year: 'numeric' }))} – ${cap(formatDate(last, { month: 'short', year: 'numeric' }))}` : cap(formatDate(start, { month: 'long', year: 'numeric' }))
-  if (view === 'day' && count === 1) return cap(formatDate(start, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))
-  return `${cap(formatDate(start, { day: 'numeric', month: 'short' }))} – ${cap(formatDate(last, { day: 'numeric', month: 'short', year: 'numeric' }))}`
 }
 
 export function fetchRange(view: CalendarView, date: Date, count: number, weekStart = 1): { start: Date; end: Date } {

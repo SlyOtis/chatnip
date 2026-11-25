@@ -128,4 +128,9 @@ export default {
   'calendar.grid.resize': 'Dra for å endre når den slutter',
   'calendar.grid.zoomOut': 'Zoom ut',
   'calendar.grid.zoomIn': 'Zoom inn',
+  'calendar.range.mode': 'Periode',
+  'calendar.range.select': 'Velg periode',
+  'calendar.range.hintDay': 'd',
+  'calendar.range.hintMonth': 'm',
+  'calendar.range.hintYear': 'å',
 } satisfies Record<keyof typeof en, Message>
