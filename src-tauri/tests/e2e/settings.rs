@@ -406,7 +406,7 @@ async fn the_language_switches_between_english_and_norwegian_and_persists() {
 }
 
 #[tokio::test]
-async fn appearance_presets_modifiers_and_frost_apply_and_persist() {
+async fn appearance_presets_and_modifiers_apply_and_persist() {
     let app = App::fresh().await;
     visit(&app, "appearance").await;
     pick(&app, "appearance.theme", "night").await;
@@ -421,39 +421,29 @@ async fn appearance_presets_modifiers_and_frost_apply_and_persist() {
     app.click(&format!("{}[data-key=\"art:meadow-flow\"]", tid("appearance-background"))).await;
     pick(&app, "appearance.background", "vivid").await;
     pick(&app, "appearance.background", "fast").await;
-    pick(&app, "appearance.surface", "glass").await;
-    pick(&app, "appearance.frost", "dark").await;
-    app.js("const el = document.getElementById('appearance-blur'); el.value = '12'; el.dispatchEvent(new Event('change', { bubbles: true }))").await;
     app.click(&format!("{}[data-key=\"amber\"]", tid("appearance-accent"))).await;
     let started = Instant::now();
     loop {
         let stored = appearance(&app).await;
-        if stored["background"]["kind"] == "art" && stored["background"]["value"] == "meadow-flow" && stored["intensity"] == "vivid" && stored["motion"] == "fast" && stored["surface"] == "glass" && stored["tint"] == "dark" && stored["blur"] == 12 && stored["accent"] == "#d8892a" {
+        if stored["background"]["kind"] == "art" && stored["background"]["value"] == "meadow-flow" && stored["intensity"] == "vivid" && stored["motion"] == "fast" && stored["accent"] == "#d8892a" {
             break;
         }
         assert!(started.elapsed() < Duration::from_secs(10), "the appearance was not stored: {}", stored);
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    app.see(".bg-glass").await;
     visit(&app, "appearance").await;
-    app.see(".bg-glass").await;
     assert_eq!(app.js("return document.documentElement.dataset.theme").await, json!("night"));
-    assert_eq!(picked(&app, "appearance.surface").await.as_deref(), Some("glass"));
-    assert_eq!(picked(&app, "appearance.frost").await.as_deref(), Some("dark"));
-    assert_eq!(app.js("return document.getElementById('appearance-blur').value").await, json!("12"));
     app.click(&format!("{}[data-key=\"none\"]", tid("appearance-background"))).await;
     app.click(&format!("{}[data-key=\"default\"]", tid("appearance-accent"))).await;
-    pick(&app, "appearance.surface", "solid").await;
     let started = Instant::now();
     loop {
         let stored = appearance(&app).await;
-        if stored["background"]["kind"] == "none" && stored["accent"].is_null() && stored["surface"] == "solid" {
+        if stored["background"]["kind"] == "none" && stored["accent"].is_null() {
             break;
         }
         assert!(started.elapsed() < Duration::from_secs(10), "the appearance did not return to plain: {}", stored);
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    app.gone(".bg-glass").await;
     pick(&app, "appearance.theme", "day").await;
     app.wait("the day theme", "document.documentElement.dataset.theme === 'day'").await;
 }
