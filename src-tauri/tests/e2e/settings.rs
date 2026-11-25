@@ -338,20 +338,20 @@ async fn every_choice_round_trips_after_reload() {
 }
 
 #[tokio::test]
-async fn a_selection_dialog_searches_and_picks_with_the_keyboard() {
+async fn a_selection_menu_searches_and_picks_with_the_keyboard() {
     let app = App::fresh().await;
     visit(&app, "messages").await;
     app.click(&trigger("messages.breaks")).await;
-    app.see(&tid("select-dialog")).await;
+    app.see(&tid("select-menu")).await;
     app.type_into(&tid("select-search"), "day").await;
     app.wait("the list to filter", &format!("document.querySelectorAll({}).length === 1", js_string(&tid("select-option")))).await;
     app.press(Some(&tid("select-search")), "Enter", &[]).await;
-    app.gone(&tid("select-dialog")).await;
+    app.gone(&tid("select-menu")).await;
     settled(&app, "messages.section_gap", "day").await;
     app.click(&trigger("messages.breaks")).await;
-    app.see(&tid("select-dialog")).await;
+    app.see(&tid("select-menu")).await;
     app.press(Some(&tid("select-search")), "Escape", &[]).await;
-    app.gone(&tid("select-dialog")).await;
+    app.gone(&tid("select-menu")).await;
     assert_eq!(chosen(&app, "messages.breaks").await.as_deref(), Some("day"));
 }
 
@@ -659,9 +659,9 @@ async fn a_specific_startup_page_opens_after_a_relaunch() {
     let mut app = App::fresh().await;
     visit(&app, "general").await;
     pick(&app, "general.startup-page", "page").await;
-    app.see(&tid("select-dialog")).await;
+    app.see(&tid("select-menu")).await;
     app.click(&format!("{}[data-value=\"/main/calendar\"]", tid("select-option"))).await;
-    app.gone(&tid("select-dialog")).await;
+    app.gone(&tid("select-menu")).await;
     settled(&app, "app.startup-page", "/main/calendar").await;
     app.wait("the calendar choice to be shown", &format!("document.querySelector({})?.dataset.value === '/main/calendar'", js_string(&tid("startup-choice")))).await;
     app.goto("/main/stats").await;

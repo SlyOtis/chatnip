@@ -36,7 +36,6 @@ export default {
   'app.iconPicker.change': 'Change icon',
   'app.select.search': { one: 'Search {count} choice', other: 'Search {count} choices' },
   'app.select.noMatch': 'Nothing matches “{query}”.',
-  'app.select.shown': '{shown} of {total}',
   'app.colour.title': 'Colour',
   'app.colour.custom': 'Custom colour',
   'app.colour.recent': 'Recent colours',

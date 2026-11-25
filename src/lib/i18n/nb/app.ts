@@ -37,7 +37,6 @@ export default {
   'app.iconPicker.change': 'Bytt ikon',
   'app.select.search': { one: 'Søk i {count} valg', other: 'Søk i {count} valg' },
   'app.select.noMatch': 'Ingenting passer til «{query}».',
-  'app.select.shown': '{shown} av {total}',
   'app.colour.title': 'Farge',
   'app.colour.custom': 'Egen farge',
   'app.colour.recent': 'Nylige farger',

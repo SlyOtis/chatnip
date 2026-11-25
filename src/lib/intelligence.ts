@@ -1,5 +1,5 @@
 import type { Action, ActionGraph, ClaudeStatus, CliSetup, IntelligenceConnection, IntelligenceKind, ModelFeature, OllamaStatus, PluginOptions, PostIntelligenceConnectionInput, PullProgress, SettingRegistry } from '$lib/tauri/types'
-import type { Choice } from '$lib/components/ui/IconPicker.svelte'
+import type { Choice } from '$lib/choices'
 import { formatNumber, t } from '$lib/i18n.svelte'
 import { settingValue } from '$lib/settings'
 import { BUILTIN } from '$lib/actions'

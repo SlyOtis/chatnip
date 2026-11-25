@@ -479,9 +479,9 @@ impl App {
 
     pub async fn select(&self, trigger: &str, value: &str) {
         self.click(trigger).await;
-        self.see("[data-testid=\"select-dialog\"]").await;
+        self.see("[data-testid=\"select-menu\"]").await;
         self.click(&format!("[data-testid=\"select-option\"][data-value={}]", js_string(value))).await;
-        self.gone("[data-testid=\"select-dialog\"]").await;
+        self.gone("[data-testid=\"select-menu\"]").await;
         self.wait(&format!("{} to show {}", trigger, value), &format!("document.querySelector({})?.dataset.value === {}", js_string(trigger), js_string(value))).await;
     }
 
