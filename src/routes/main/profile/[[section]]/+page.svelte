@@ -300,7 +300,7 @@
     </Section>
     <Section id="general.shortcuts" title={t('settings.shortcuts.title')} description={t('settings.shortcuts.description')}>
       {#if conflict}<p class="pb-2 text-[12.5px] text-error-600" data-testid="shortcut-conflict">{conflict}</p>{/if}
-      <div class="flex max-w-[44rem] flex-col">
+      <div class="flex flex-col">
         {#each shortcutGroups as [category, shortcuts] (category)}
           <div class="py-4">
             <p class="text-[15px] font-semibold tracking-tight text-ink">{t(category)}</p>
