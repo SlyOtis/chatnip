@@ -3,9 +3,9 @@
   import { goto } from '$app/navigation'
   import Icon from '@iconify/svelte'
   import { Button, IconButton, PageHeader, PaneGrid, Segmented, Select } from '$lib/components/ui'
-  import { api, messagesStore } from '$lib/tauri'
-  import type { ActionDiagnostic, ActionRun } from '$lib/tauri/types'
-  import { presented, inviteOf } from '$lib/messageKind'
+  import { api, conversationsStore, conversationsById } from '$lib/tauri'
+  import type { ActionDiagnostic, ActionRun, Message } from '$lib/tauri/types'
+  import { presented, presentedKind, messageKind, inviteOf } from '$lib/messageKind'
   import { LOG_STEP, requirementBadge, requirementsFor, statusLabel, type NodeRequirement } from '$lib/actions'
   import { t } from '$lib/i18n.svelte'
   import { compileTemplate, defaultTemplate, forgetTemplates, SAMPLE_PROPS, templateProps, type TemplateKind, type TemplateProps } from '$lib/template'
@@ -44,7 +44,26 @@
   let needs = $state.raw<NodeRequirement[]>([])
   const badge = $derived(requirementBadge(needs))
 
-  const messages = $derived(($messagesStore.data ?? []).slice(-40).reverse())
+  let messages = $state.raw<Message[]>([])
+  const recent = $derived($conversationsStore.data.filter((c) => !c.deleted_at).sort((a, b) => b.last_activity.localeCompare(a.last_activity)).slice(0, 10).map((c) => c.id).join(','))
+
+  $effect(() => {
+    const ids = recent ? recent.split(',') : []
+    const wanted = presentedKind({ kind })
+    if (!ids.length) {
+      messages = []
+      return
+    }
+    api.getConversationMessages(ids, 200).then((loaded) => {
+      messages = loaded
+        .filter((m) => {
+          const conversation = $conversationsById.get(m.conversation_id)
+          return messageKind(m, { conversationType: conversation?.type, conversationPresentation: conversation?.presentation }) === wanted
+        })
+        .slice(-40)
+        .reverse()
+    }).catch(() => (messages = []))
+  })
   const pickable = $derived([{ value: '', label: t('actions.template.sample') }, ...messages.map((m) => ({ value: m.id, label: `${m.sender_name ?? m.sender_email ?? t('actions.template.someone')}: ${(m.subject || m.content || '').replace(/<[^>]+>/g, ' ').slice(0, 60)}` }))])
   const preview = $derived.by<TemplateProps>(() => {
     const message = messages.find((m) => m.id === picked)

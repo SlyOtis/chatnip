@@ -460,8 +460,8 @@ export async function getCalendarExport(): Promise<string> {
 export async function postExport(name: string, content: string): Promise<string> {
   return await invoke('post_export', { name, content })
 }
-export async function getConversationMessages(conversation_ids: string[]): Promise<Message[]> {
-  return await invoke('get_conversation_messages', { conversationIds: conversation_ids })
+export async function getConversationMessages(conversation_ids: string[], limit?: number): Promise<Message[]> {
+  return await invoke('get_conversation_messages', { conversationIds: conversation_ids, limit })
 }
 export async function getPeople(): Promise<Person[]> {
   return await invoke('get_people')
