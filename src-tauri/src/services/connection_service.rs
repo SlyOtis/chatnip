@@ -49,7 +49,16 @@ pub async fn microsoft_provider(pool: &Pool<Sqlite>) -> Result<MicrosoftProvider
     let client_secret = AppSetting::get_or(pool, app_setting::MICROSOFT_CLIENT_SECRET, "").await?;
     let tenant = microsoft::normalize_tenant(&AppSetting::get_or(pool, app_setting::MICROSOFT_TENANT, "").await?)?;
     let admin = AppSetting::get_or(pool, app_setting::MICROSOFT_ADMIN_SCOPES, "false").await? == "true";
-    Ok(MicrosoftProvider::new(client_id, client_secret, redirect_uri("microsoft"), tenant, admin))
+    let event_hub = AppSetting::get_or(pool, app_setting::MICROSOFT_EVENT_HUB, "").await?;
+    let presence_ids = if event_hub.trim().is_empty() {
+        Vec::new()
+    } else {
+        sqlx::query_scalar("SELECT DISTINCT external_id FROM provider_user WHERE provider_id IN (SELECT id FROM provider WHERE provider_type = 'microsoft')")
+            .fetch_all(pool)
+            .await
+            .map_err(|e| format!("Failed to read the presence ids: {}", e))?
+    };
+    Ok(MicrosoftProvider::new(client_id, client_secret, redirect_uri("microsoft"), tenant, admin).with_event_hub(&event_hub, presence_ids))
 }
 
 pub fn admin_consent_tenant(tenant: &str) -> &str {
@@ -988,5 +997,18 @@ mod tests {
     fn callback_page_escapes_detail() {
         let page = callback_page("x", "<b>", None);
         assert!(page.contains("&lt;b&gt;"));
+    }
+
+    #[tokio::test]
+    async fn an_empty_event_hub_leaves_microsoft_on_polling() {
+        let pool = crate::test_helpers::test_pool().await;
+        assert!(!microsoft_provider(&pool).await.unwrap().is_live());
+        AppSetting::put(&pool, app_setting::MICROSOFT_EVENT_HUB, "   ").await.unwrap();
+        assert!(!microsoft_provider(&pool).await.unwrap().is_live());
+        AppSetting::put(&pool, app_setting::MICROSOFT_EVENT_HUB, "").await.unwrap();
+        assert!(AppSetting::get(&pool, app_setting::MICROSOFT_EVENT_HUB).await.unwrap().is_none());
+        assert!(!microsoft_provider(&pool).await.unwrap().is_live());
+        AppSetting::put(&pool, app_setting::MICROSOFT_EVENT_HUB, "EventHub:https://ns.servicebus.windows.net/eventhubname/graph").await.unwrap();
+        assert!(microsoft_provider(&pool).await.unwrap().is_live());
     }
 }

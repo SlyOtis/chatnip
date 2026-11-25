@@ -1043,6 +1043,10 @@ pub(crate) async fn put_live(
             }
             Ok(false)
         }
+        LiveEvent::Cursors { cursors } => {
+            provider.clone().put_cursors(pool, &cursors).await?;
+            Ok(false)
+        }
         LiveEvent::Presence { user_external_id, status, text, emoji } => {
             let Some(local) = ProviderUser::find_by_external_id(pool, &provider.id, &user_external_id).await? else { return Ok(false) };
             if let Some(window) = window {

@@ -517,7 +517,7 @@ impl ProviderTrait for ImapProvider {
         self.store_flag(auth, message_external_id, "\\Deleted", true).await
     }
 
-    async fn get_live(&self, auth: &ProviderAuth, sink: LiveSink) -> Result<(), String> {
+    async fn get_live(&self, _cursors: &HashMap<String, String>, auth: &ProviderAuth, sink: LiveSink) -> Result<(), String> {
         let mut session = self.session(&auth.access_token).await?;
         loop {
             session.select("INBOX").await.map_err(|e| format!("Could not open INBOX: {}", e))?;

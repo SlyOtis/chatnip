@@ -333,6 +333,8 @@ export default {
   'settings.connections.emojiIntervalHint': 'Hvor ofte egne emoji leses på nytt fra hvert arbeidsområde. {value} når feltet er tomt.',
   'settings.connections.directoryInterval': 'Hent personkatalogen hvert (sekunder)',
   'settings.connections.directoryIntervalHint': 'Hvor ofte personer, profiler og bilder leses fra hver tilkobling. {value} når feltet er tomt.',
+  'settings.connections.eventHub': 'Microsoft Event Hub',
+  'settings.connections.eventHubHint': 'Event hubben som mottar Graph-endringsvarsler, som EventHub:https://<namespace>.servicebus.windows.net/eventhubname/<hub>?tenantId=<domain>. Microsoft-tilkoblinger hentes jevnlig mens feltet er tomt.',
   'settings.connections.addDescription': 'Microsoft, Google og Slack åpner nettleseren din, der du logger inn og godkjenner tilgang selv. Slack tar også imot et innlimt brukertoken. E-post tar IMAP- og SMTP-detaljene til en hvilken som helst postkasse.',
   'settings.connections.testClients': 'Testklienter',
   'settings.connections.testClientsDescription': 'Falske tilkoblinger fra en simulert tjeneste inne i appen. De samme personene finnes i alle klientene, så sammenslåing, sortering og kalender kan prøves uten en ekte konto.',

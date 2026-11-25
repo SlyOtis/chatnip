@@ -92,7 +92,8 @@ export const SETTING_SECTIONS = [
       { id: 'live-interval', label: 'settings.connections.liveInterval', keywords: ['sync', 'live', 'push', 'socket'] },
       { id: 'history-days', label: 'settings.connections.historyDays', keywords: ['sync', 'history'] },
       { id: 'emoji-interval', label: 'settings.connections.emojiInterval', keywords: ['emoji', 'custom', 'slack', 'sync'] },
-      { id: 'directory-interval', label: 'settings.connections.directoryInterval', keywords: ['people', 'directory', 'avatar', 'contacts', 'sync'] }
+      { id: 'directory-interval', label: 'settings.connections.directoryInterval', keywords: ['people', 'directory', 'avatar', 'contacts', 'sync'] },
+      { id: 'event-hub', label: 'settings.connections.eventHub', keywords: ['microsoft', 'teams', 'live', 'event hub', 'push'] }
     ]
   },
   {

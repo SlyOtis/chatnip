@@ -107,6 +107,7 @@
     { key: 'sync.history_days', anchor: 'accounts.history-days', label: 'settings.connections.historyDays', hint: 'settings.connections.historyDaysHint' },
     { key: 'emoji.sync_interval_seconds', anchor: 'accounts.emoji-interval', label: 'settings.connections.emojiInterval', hint: 'settings.connections.emojiIntervalHint' },
     { key: 'directory.sync_interval_seconds', anchor: 'accounts.directory-interval', label: 'settings.connections.directoryInterval', hint: 'settings.connections.directoryIntervalHint' },
+    { key: 'microsoft.event_hub', anchor: 'accounts.event-hub', label: 'settings.connections.eventHub', hint: 'settings.connections.eventHubHint', wide: true },
   ];
 
   onMount(async () => {

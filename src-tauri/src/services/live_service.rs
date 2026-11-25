@@ -85,6 +85,7 @@ pub fn spawn_live(app: AppHandle) {
 
 async fn run(app: AppHandle, provider_id: String) {
     let mut backoff = BACKOFF_FIRST_SECONDS;
+    let mut last_error: Option<String> = None;
     loop {
         let pool = app.state::<ChatnipService>().db().clone();
         if crate::services::security_service::is_locked() {
@@ -97,9 +98,15 @@ async fn run(app: AppHandle, provider_id: String) {
         }
         match listen(&app, &pool, &provider_id).await {
             Ok(false) => return,
-            Ok(true) => backoff = BACKOFF_FIRST_SECONDS,
+            Ok(true) => {
+                backoff = BACKOFF_FIRST_SECONDS;
+                last_error = None;
+            }
             Err(e) => {
-                log::warn!("Live updates of {} stopped: {}", provider_id, e);
+                if last_error.as_deref() != Some(e.as_str()) {
+                    log::warn!("Live updates of {} stopped: {}", provider_id, e);
+                }
+                last_error = Some(e);
                 backoff = (backoff * 2).min(BACKOFF_MAX_SECONDS);
             }
         }
@@ -118,7 +125,8 @@ async fn listen(app: &AppHandle, pool: &Pool<Sqlite>, provider_id: &str) -> Resu
     provider.auth = Some(auth.clone());
     let (tx, mut rx) = tokio::sync::mpsc::channel(QUEUE);
     let listener_impl = provider_impl.clone();
-    let listener = tokio::spawn(async move { listener_impl.get_live(&auth, tx).await });
+    let cursors = provider.cursors();
+    let listener = tokio::spawn(async move { listener_impl.get_live(&cursors, &auth, tx).await });
     put_connected(provider_id, true);
     if let Err(e) = crate::services::connection_service::sync_provider(app, pool, provider_id).await {
         log::warn!("Catching up {} failed: {}", provider_id, e);
@@ -152,4 +160,30 @@ async fn listen(app: &AppHandle, pool: &Pool<Sqlite>, provider_id: &str) -> Resu
 pub async fn get_sync_interval(pool: &Pool<Sqlite>, provider_id: &str) -> u64 {
     let key = if is_live(provider_id) { app_setting::SYNC_LIVE_INTERVAL_SECONDS } else { app_setting::SYNC_INTERVAL_SECONDS };
     AppSetting::get_u64(pool, key).await.unwrap_or_else(|_| app_setting::get_default_u64(key))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::providers::microsoft::MicrosoftProvider;
+    use crate::providers::traits::LiveEvent;
+    use crate::test_helpers::{test_pool, test_profile, test_provider};
+    use std::collections::HashMap;
+    use std::sync::Arc;
+
+    #[tokio::test]
+    async fn live_cursors_are_merged_into_the_stored_cursors() {
+        let pool = test_pool().await;
+        let profile_id = test_profile(&pool).await;
+        let provider_id = test_provider(&pool, &profile_id, "microsoft").await;
+        sqlx::query("UPDATE provider SET delta_token = ?1 WHERE id = ?2").bind(r#"{"graph:chats":"delta-1","graph:hub:0":"10"}"#).bind(&provider_id).execute(&pool).await.unwrap();
+        let provider = Provider::load_from_db(&pool, &provider_id).await.unwrap();
+        let implementation = Arc::new(MicrosoftProvider::new(String::new(), String::new(), String::new(), "common".into(), false));
+        let event = LiveEvent::Cursors { cursors: HashMap::from([("graph:hub:0".to_string(), "20".to_string()), ("graph:hub:1".to_string(), "5".to_string())]) };
+        assert!(!crate::providers::models::put_live(&pool, None, &provider, implementation, event).await.unwrap());
+        let stored = Provider::load_from_db(&pool, &provider_id).await.unwrap().cursors();
+        assert_eq!(stored.get("graph:chats").map(String::as_str), Some("delta-1"));
+        assert_eq!(stored.get("graph:hub:0").map(String::as_str), Some("20"));
+        assert_eq!(stored.get("graph:hub:1").map(String::as_str), Some("5"));
+    }
 }

@@ -332,6 +332,8 @@ export default {
   'settings.connections.emojiIntervalHint': 'How often each workspace\'s custom emoji are read again. {value} when empty.',
   'settings.connections.directoryInterval': 'Refresh the people directory every (seconds)',
   'settings.connections.directoryIntervalHint': 'How often people, profiles and pictures are read from each connection. {value} when empty.',
+  'settings.connections.eventHub': 'Microsoft Event Hub',
+  'settings.connections.eventHubHint': 'The event hub that receives Graph change notifications, as EventHub:https://<namespace>.servicebus.windows.net/eventhubname/<hub>?tenantId=<domain>. Microsoft connections are polled while empty.',
   'settings.connections.addDescription': 'Microsoft, Google and Slack open your browser, where you sign in and approve access as yourself. Slack also takes a pasted user token. Mail takes the IMAP and SMTP details of any mailbox.',
   'settings.connections.testClients': 'Test clients',
   'settings.connections.testClientsDescription': 'Fake connections served from a mock provider inside the app. The same people appear across every client, so merging, sorting and the calendar can be tried without a real account.',

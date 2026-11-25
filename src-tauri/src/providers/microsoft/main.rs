@@ -8,7 +8,7 @@ use crate::providers::traits::{
     ProviderTrait, ConversationType, MessageType,
     ResponseConversation, ResponseMessage, ResponseUser, ConnectionIdentity, ResponseAttachment, OutgoingAttachment, OutgoingMessage, OutgoingReference,
     RemoteCalendar, RemoteEvent, NewRemoteEvent, RemoteFreeBusy, SystemEvent, SystemEventKind, SystemPerson, Delta, RemoteChange,
-    NewRemoteConversation, RemoteAlias, RemoteAutoReply, RemoteSearch
+    NewRemoteConversation, RemoteAlias, RemoteAutoReply, RemoteSearch, LiveSink
 };
 use crate::providers::models::{Delivery, Provider, ProviderCapabilities, ProviderAuth};
 use crate::models::user::User;
@@ -121,13 +121,15 @@ pub fn consent_text(issue: ConsentIssue) -> (&'static str, &'static str) {
 }
 pub struct MicrosoftProvider {
     provider: Provider,
-    client: Client,
-    client_id: String,
-    client_secret: String,
+    pub(super) client: Client,
+    pub(super) client_id: String,
+    pub(super) client_secret: String,
     redirect_uri: String,
-    tenant: String,
+    pub(super) tenant: String,
     admin: bool,
-    api: String,
+    pub(super) api: String,
+    pub(super) event_hub: String,
+    pub(super) presence_ids: Vec<String>,
     me: tokio::sync::OnceCell<(String, Option<String>)>,
 }
 impl MicrosoftProvider {
@@ -167,6 +169,7 @@ impl MicrosoftProvider {
                 supports_search: true,
                 supports_aliases: true,
                 supports_auto_reply: true,
+                live: true,
                 ..Default::default()
             },
             is_enabled: true,
@@ -193,12 +196,20 @@ impl MicrosoftProvider {
             tenant,
             admin,
             api: std::env::var("MICROSOFT_API_ENDPOINT").unwrap_or_else(|_| GRAPH.to_string()),
+            event_hub: String::new(),
+            presence_ids: Vec::new(),
             me: tokio::sync::OnceCell::new(),
         }
     }
 
     pub fn with_api(mut self, api: &str) -> Self {
         self.api = api.trim_end_matches('/').to_string();
+        self
+    }
+
+    pub fn with_event_hub(mut self, event_hub: &str, presence_ids: Vec<String>) -> Self {
+        self.event_hub = event_hub.trim().to_string();
+        self.presence_ids = presence_ids;
         self
     }
 
@@ -284,7 +295,7 @@ impl ProviderTrait for MicrosoftProvider {
         if let Some(verifier) = code_verifier {
             params.push(("code_verifier", verifier));
         }
-        self.token_call(&params, None).await
+        Self::token_call(&self.client, &self.tenant, &params, None).await
     }
     async fn identity(&self, auth: &ProviderAuth) -> Result<ConnectionIdentity, String> {
         let organization = self.get_json(auth, &format!("{}/organization", self.api)).await?;
@@ -334,7 +345,7 @@ impl ProviderTrait for MicrosoftProvider {
         if !self.client_secret.is_empty() {
             params.push(("client_secret", self.client_secret.as_str()));
         }
-        self.token_call(&params, Some(refresh_token)).await
+        Self::token_call(&self.client, &self.tenant, &params, Some(refresh_token)).await
     }
     async fn validate_tokens(&self, auth: &ProviderAuth) -> Result<bool, String> {
         if auth.expires_at < Utc::now() + Duration::minutes(5) {
@@ -730,6 +741,12 @@ impl ProviderTrait for MicrosoftProvider {
     ) -> Result<String, String> {
         let data = self.get_json(auth, &format!("{}/users/{}/presence", self.api, user_id)).await?;
         Ok(data["availability"].as_str().unwrap_or("Unknown").to_string())
+    }
+    fn is_live(&self) -> bool {
+        !self.event_hub.is_empty()
+    }
+    async fn get_live(&self, cursors: &HashMap<String, String>, auth: &ProviderAuth, sink: LiveSink) -> Result<(), String> {
+        self.run_live(cursors, auth, sink).await
     }
     async fn get_calendars(&self, auth: &ProviderAuth) -> Result<Vec<RemoteCalendar>, String> {
         let data = self.get_json(auth, &format!("{}/me/calendars?$top=100", self.api)).await?;
@@ -1321,7 +1338,7 @@ impl MicrosoftProvider {
             .collect()
     }
 
-    fn mail_changes(data: &Value) -> Vec<RemoteChange> {
+    pub(super) fn mail_changes(data: &Value) -> Vec<RemoteChange> {
         data["value"]
             .as_array()
             .cloned()
@@ -1409,7 +1426,7 @@ impl MicrosoftProvider {
         })
     }
 
-    async fn me_and_tenant(&self, auth: &ProviderAuth) -> Result<(String, Option<String>), String> {
+    pub(super) async fn me_and_tenant(&self, auth: &ProviderAuth) -> Result<(String, Option<String>), String> {
         self.me
             .get_or_try_init(|| async {
                 let me = self.get_json(auth, &format!("{}/me?$select=id", self.api)).await?;
@@ -1421,8 +1438,8 @@ impl MicrosoftProvider {
             .cloned()
     }
 
-    async fn token_call(&self, params: &[(&str, &str)], previous_refresh: Option<&str>) -> Result<ProviderAuth, String> {
-        let response = crate::providers::http::send(self.client.post(format!("{}/token", authority(&self.tenant))).form(params)).await?;
+    pub(super) async fn token_call(client: &Client, tenant: &str, params: &[(&str, &str)], previous_refresh: Option<&str>) -> Result<ProviderAuth, String> {
+        let response = crate::providers::http::send(client.post(format!("{}/token", authority(tenant))).form(params)).await?;
         if !response.status().is_success() {
             let status = response.status();
             let error_text = response.text().await.unwrap_or_default();
@@ -1860,7 +1877,7 @@ impl MicrosoftProvider {
         message.reply_to_id = msg["replyToId"].as_str().map(String::from);
         Some(message)
     }
-    async fn get_json(&self, auth: &ProviderAuth, url: &str) -> Result<Value, String> {
+    pub(super) async fn get_json(&self, auth: &ProviderAuth, url: &str) -> Result<Value, String> {
         let response = crate::providers::http::send(self.client.get(url).bearer_auth(&auth.access_token)).await?;
         Self::read_json(response).await
     }
@@ -1876,15 +1893,15 @@ impl MicrosoftProvider {
         let bytes = response.bytes().await.map_err(|e| format!("Graph sent an unreadable file: {}", e))?;
         Ok(Some((bytes.to_vec(), mime)))
     }
-    async fn post_json(&self, auth: &ProviderAuth, url: &str, body: &Value) -> Result<Value, String> {
+    pub(super) async fn post_json(&self, auth: &ProviderAuth, url: &str, body: &Value) -> Result<Value, String> {
         let response = crate::providers::http::send(self.client.post(url).bearer_auth(&auth.access_token).json(body)).await?;
         Self::read_json(response).await
     }
-    async fn patch_json(&self, auth: &ProviderAuth, url: &str, body: &Value) -> Result<Value, String> {
+    pub(super) async fn patch_json(&self, auth: &ProviderAuth, url: &str, body: &Value) -> Result<Value, String> {
         let response = crate::providers::http::send(self.client.patch(url).bearer_auth(&auth.access_token).json(body)).await?;
         Self::read_json(response).await
     }
-    async fn delete(&self, auth: &ProviderAuth, url: &str) -> Result<(), String> {
+    pub(super) async fn delete(&self, auth: &ProviderAuth, url: &str) -> Result<(), String> {
         let response = crate::providers::http::send(self.client.delete(url).bearer_auth(&auth.access_token)).await?;
         Self::read_json(response).await.map(|_| ())
     }

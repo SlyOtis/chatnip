@@ -1529,7 +1529,7 @@ impl ProviderTrait for MockProvider {
         Server::open(self, auth).await?.put_pin(message_external_id, pinned).await
     }
 
-    async fn get_live(&self, auth: &ProviderAuth, sink: crate::providers::traits::LiveSink) -> Result<(), String> {
+    async fn get_live(&self, _cursors: &HashMap<String, String>, auth: &ProviderAuth, sink: crate::providers::traits::LiveSink) -> Result<(), String> {
         super::server::get_live(self, auth, sink).await
     }
 

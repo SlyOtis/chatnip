@@ -741,7 +741,7 @@ impl ProviderTrait for SlackProvider {
         !self.app_token.is_empty()
     }
 
-    async fn get_live(&self, auth: &ProviderAuth, sink: LiveSink) -> Result<(), String> {
+    async fn get_live(&self, _cursors: &HashMap<String, String>, auth: &ProviderAuth, sink: LiveSink) -> Result<(), String> {
         use futures::{SinkExt, StreamExt};
         use tokio_tungstenite::tungstenite::Message as Frame;
         if self.app_token.is_empty() {

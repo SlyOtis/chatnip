@@ -8,6 +8,7 @@ pub const MICROSOFT_CLIENT_SECRET: &str = "microsoft.client_secret";
 pub const GOOGLE_CLIENT_ID: &str = "google.client_id";
 pub const MICROSOFT_TENANT: &str = "microsoft.tenant";
 pub const MICROSOFT_ADMIN_SCOPES: &str = "microsoft.admin_scopes";
+pub const MICROSOFT_EVENT_HUB: &str = "microsoft.event_hub";
 pub const GOOGLE_CLIENT_SECRET: &str = "google.client_secret";
 pub const SLACK_CLIENT_ID: &str = "slack.client_id";
 pub const SLACK_CLIENT_SECRET: &str = "slack.client_secret";
@@ -97,7 +98,7 @@ pub const APPEARANCE_PREFIX: &str = "appearance.";
 pub const LAYOUT_PREFIXES: [&str; 4] = ["sidebar.", "list.", "messages.", "shortcuts."];
 pub const ACTION_MOCK_PREFIX: &str = "actions.mock.";
 pub const MAIL_IMAGES_PREFIX: &str = "mail.images.";
-pub const KEYS: [&str; 81] = [
+pub const KEYS: [&str; 82] = [
     NOTIFICATIONS_ENABLED,
     NOTIFICATIONS_MESSAGES,
     NOTIFICATIONS_MENTIONS,
@@ -117,6 +118,7 @@ pub const KEYS: [&str; 81] = [
     SECURITY_IDLE_MINUTES,
     MICROSOFT_TENANT,
     MICROSOFT_ADMIN_SCOPES,
+    MICROSOFT_EVENT_HUB,
     SLACK_CLIENT_ID,
     SLACK_CLIENT_SECRET,
     SLACK_APP_TOKEN,

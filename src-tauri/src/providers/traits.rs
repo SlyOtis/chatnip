@@ -419,6 +419,7 @@ pub enum LiveEvent {
     Conversation { conversation: ResponseConversation },
     Typing { conversation_external_id: String, user: ResponseUser },
     Presence { user_external_id: String, status: String, text: Option<String>, emoji: Option<String> },
+    Cursors { cursors: HashMap<String, String> },
 }
 pub type LiveSink = tokio::sync::mpsc::Sender<LiveEvent>;
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -668,7 +669,7 @@ pub trait ProviderTrait: Send + Sync {
     fn is_live(&self) -> bool {
         self.get_provider().capabilities.live
     }
-    async fn get_live(&self, _auth: &ProviderAuth, _sink: LiveSink) -> Result<(), String> {
+    async fn get_live(&self, _cursors: &HashMap<String, String>, _auth: &ProviderAuth, _sink: LiveSink) -> Result<(), String> {
         Err("This connection does not push changes".to_string())
     }
     async fn get_presences(&self, auth: &ProviderAuth, user_ids: &[String]) -> Result<Vec<(String, String)>, String> {
