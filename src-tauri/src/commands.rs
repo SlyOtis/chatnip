@@ -1269,7 +1269,7 @@ pub async fn get_conversations(
     let provider_ids: Vec<String> = provider_rows.iter().map(|row| row.get("id")).collect();
     let placeholders = provider_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
     let query = format!(
-        "SELECT DISTINCT c.* FROM conversation c 
+        "SELECT DISTINCT c.*, (SELECT COUNT(*) FROM message m WHERE m.conversation_id = c.id AND m.deleted_datetime IS NULL) AS message_count FROM conversation c 
          JOIN conversation_provider cp ON c.id = cp.conversation_id 
          WHERE cp.provider_id IN ({}) 
          ORDER BY c.last_activity DESC", 
@@ -2609,6 +2609,7 @@ pub async fn post_conversation(
         namespace: None,
         metadata: None,
         unread_count: 0,
+        message_count: 0,
         members,
         is_current: false,
         is_pinned: false,

@@ -5,7 +5,7 @@
   import Icon from '@iconify/svelte'
   import ProviderIcon from '$lib/components/icons/ProviderIcon.svelte'
   import { Avatar, IconButton } from '$lib/components/ui'
-  import { rowDate, rowModel, itemActivity, itemUnread, itemConversations, type InboxItem } from '$lib/inbox'
+  import { rowDate, rowModel, itemActivity, itemUnread, itemConversations, messageCount, type InboxItem } from '$lib/inbox'
   import { t } from '$lib/i18n.svelte'
   import { renderEmojiText } from '$lib/emoji'
 
@@ -29,6 +29,7 @@
 
   const conversations = $derived(itemConversations(item))
   const latest = $derived([...conversations].sort((a, b) => b.last_activity.localeCompare(a.last_activity))[0])
+  const emails = $derived(messageCount(conversations))
   const unread = $derived(itemUnread(item) > 0)
   const model = $derived(rowModel(item, $peopleStore, $myUserIds))
   const isMail = $derived(latest.type === 'email')
@@ -104,8 +105,8 @@
           </span>
         {:else}
           <span class="flex items-center gap-1.5">
-            {#if (item.kind === 'person' || item.kind === 'merged') && conversations.length > 1}
-              <span data-testid="inbox-row-count" class="font-mono text-[11px] {unread ? 'text-accent' : 'text-ink-3'}" title={t('conversation.title.conversations', { count: conversations.length })} aria-label={t('conversation.title.conversations', { count: conversations.length })}>{conversations.length}</span>
+            {#if emails > 1}
+              <span data-testid="inbox-row-count" class="font-mono text-[11px] {unread ? 'text-accent' : 'text-ink-3'}" title={t('conversation.title.emails', { count: emails })} aria-label={t('conversation.title.emails', { count: emails })}>{emails}</span>
             {/if}
             <span class="font-mono text-[11px] {unread ? 'text-accent' : 'text-ink-3'}">{rowDate(itemActivity(item))}</span>
           </span>

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 
-import { dateSegments, dateSublabel, edgeFade, favouriteList, groupItems, inView, itemActivity, itemConversations, itemUnread, relativeTime, reorder, rowDate, rowModel, snoozeUntil, tabScrollTarget, type InboxItem } from './inbox'
+import { dateSegments, dateSublabel, edgeFade, favouriteList, groupItems, inView, itemActivity, itemConversations, itemUnread, messageCount, relativeTime, reorder, rowDate, rowModel, snoozeUntil, tabScrollTarget, type InboxItem } from './inbox'
 import { personSeparateKey } from './layoutSettings'
 import type { Conversation, Person } from './tauri/types'
 import { directConversation } from '../test/fixtures/conversations'
@@ -130,6 +130,23 @@ describe('groupItems', () => {
     expect(itemConversations(single).length).toBe(1)
     const merged: InboxItem = { kind: 'merged', id: 'teams-ada', groupId: 'g1', name: 'Pair', conversations: [teamsAda, channel, newsletter], members: [personRow, single] }
     expect(itemConversations(merged).length).toBe(3)
+  })
+
+  it('totals the emails a row holds per row kind', () => {
+    const teams = { ...teamsAda, message_count: 4 }
+    const mail = { ...mailAda, message_count: 3 }
+    const lone = { ...channel, message_count: 1 }
+    const thread = { ...newsletter, message_count: 5 }
+    const groups = groupItems([teams, mail, botDm, lone, thread], [ada, bot], [])
+    const personRow = groups[0].rows[0]
+    expect(personRow.kind).toBe('person')
+    expect(messageCount(itemConversations(personRow))).toBe(7)
+    const rows = groups.flatMap((g) => g.rows)
+    const single = (id: string) => rows.find((r) => r.kind === 'conversation' && r.conversation.id === id)!
+    expect(messageCount(itemConversations(single('news')))).toBe(5)
+    expect(messageCount(itemConversations(single('chan')))).toBe(1)
+    const merged: InboxItem = { kind: 'merged', id: 'g1', groupId: 'g1', name: 'Pair', conversations: [teams, lone, thread], members: [personRow, single('chan')] }
+    expect(messageCount(itemConversations(merged))).toBe(10)
   })
 
   it('splits a person into their conversations when their separate key is true', () => {

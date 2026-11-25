@@ -5,6 +5,7 @@
   import { chatAvatar, personAvatar, userAvatar } from '$lib/avatar'
   import Icon from '@iconify/svelte';
   import { conversationStore, conversationsStore, tagRecordsStore, objectTagsStore, tagIdsOn, casesStore, openCasePicker, readStore, loadPinned, pinnedStore } from '$lib/tauri';
+  import { messageCount } from '$lib/inbox';
   import { memberships } from '$lib/tauri/cases';
   import { profileSettingsStore, putDetailsOpen } from '$lib/tauri/profile';
   import { shell } from '$lib/appearance';
@@ -84,18 +85,20 @@
     const parts: string[] = []
     if (merged) {
       parts.push(...sources)
-      parts.push(t('conversation.title.conversations', { count: personConversations.length }))
+      parts.push(t('conversation.title.emails', { count: messageCount(personConversations) }))
       return parts
     }
     if (person) {
       if (person.primary_email) parts.push(person.primary_email)
       parts.push(...sources)
-      if (personConversations.length > 1) parts.push(t('conversation.title.conversations', { count: personConversations.length }))
+      if (personConversations.length > 1) parts.push(t('conversation.title.emails', { count: messageCount(personConversations) }))
       if (!person.is_human) parts.push(t('conversation.title.service'))
       return parts
     }
     if (!conversation) return parts
     parts.push(typeLabel[conversation.type] ? t(typeLabel[conversation.type]) : conversation.type)
+    const emails = $conversationsStore.data?.find((c) => c.id === conversation.id)?.message_count ?? 0
+    if (emails > 1) parts.push(t('conversation.title.emails', { count: emails }))
     if (counterpart?.email) parts.push(counterpart.email)
     if (provider) parts.push(provider.name)
     if ((conversation.type === 'channel' || conversation.type === 'group_message') && conversation.members.length > 0) parts.push(t('conversation.overview.members', { count: conversation.members.length }))

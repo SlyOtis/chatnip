@@ -436,6 +436,7 @@ pub struct Conversation {
     pub namespace: Option<String>,
     pub metadata: Option<String>,
     pub unread_count: i32,
+    pub message_count: i32,
     pub members: Vec<User>,
     pub is_current: bool,
     pub is_pinned: bool,
@@ -967,6 +968,7 @@ impl Conversation {
             namespace: row.get("namespace"),
             metadata: row.get("metadata"),
             unread_count: row.get("unread_count"),
+            message_count: row.try_get("message_count").unwrap_or(0),
             members: vec![],
             is_current: row.get("is_current"),
             is_pinned: row.try_get("is_pinned").unwrap_or(false),
@@ -2164,6 +2166,21 @@ mod tests {
         assert_eq!(conversation.name, "Test Chat");
         assert_eq!(conversation.conversation_type, "chat");
         assert_eq!(conversation.group_type, "auto");
+        assert_eq!(conversation.message_count, 0);
+    }
+
+    #[tokio::test]
+    async fn conversation_from_row_reads_the_message_count_the_list_query_selects() {
+        let pool = test_pool().await;
+        let conv_id = test_conversation(&pool, "Thread", "email").await;
+
+        let row = sqlx::query("SELECT c.*, 3 AS message_count FROM conversation c WHERE c.id = ?1")
+            .bind(&conv_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+        assert_eq!(Conversation::from_row(row).unwrap().message_count, 3);
     }
 
     fn merge_input(lead: &str, conversations: &[&str], groups: &[&str]) -> MergeGroupInput {
