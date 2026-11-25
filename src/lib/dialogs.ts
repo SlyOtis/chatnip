@@ -1,6 +1,6 @@
 import type { Component } from 'svelte'
 
-export type DialogName = 'add-account' | 'event-create' | 'event-detail' | 'search' | 'shortcuts' | 'channel-browser' | 'discuss' | 'email-compose' | 'forward' | 'image-upload' | 'new-chat' | 'set-status' | 'icon-picker' | 'emoji-picker' | 'gif-picker' | 'tag-editor' | 'chat-dialog' | 'identity-add' | 'stats-sender' | 'group-editor' | 'inbox-editor' | 'origin-editor' | 'play' | 'prompt-editor' | 'expectation-editor' | 'case-picker' | 'case-rule' | 'content-picker' | 'content-import'
+export type DialogName = 'add-account' | 'event-create' | 'event-detail' | 'search' | 'shortcuts' | 'channel-browser' | 'discuss' | 'email-compose' | 'forward' | 'image-upload' | 'new-chat' | 'set-status' | 'icon-picker' | 'emoji-picker' | 'gif-picker' | 'tag-editor' | 'chat-dialog' | 'identity-add' | 'stats-sender' | 'group-editor' | 'inbox-editor' | 'origin-editor' | 'organise' | 'play' | 'prompt-editor' | 'expectation-editor' | 'case-picker' | 'case-rule' | 'content-picker' | 'content-import'
 
 export const DIALOGS: Record<DialogName, () => Promise<{ default: Component<never> }>> = {
   'add-account': () => import('$lib/components/settings/AddAccount.svelte') as Promise<{ default: Component<never> }>,
@@ -25,6 +25,7 @@ export const DIALOGS: Record<DialogName, () => Promise<{ default: Component<neve
   'group-editor': () => import('$lib/components/settings/GroupEditor.svelte') as Promise<{ default: Component<never> }>,
   'inbox-editor': () => import('$lib/components/settings/InboxEditor.svelte') as Promise<{ default: Component<never> }>,
   'origin-editor': () => import('$lib/components/settings/OriginEditor.svelte') as Promise<{ default: Component<never> }>,
+  organise: () => import('$lib/components/settings/OrganiseDialog.svelte') as Promise<{ default: Component<never> }>,
   play: () => import('$lib/components/actions/PlayPanel.svelte') as Promise<{ default: Component<never> }>,
   'prompt-editor': () => import('$lib/components/actions/PromptEditor.svelte') as Promise<{ default: Component<never> }>,
   'expectation-editor': () => import('$lib/components/cases/ExpectationEditor.svelte') as Promise<{ default: Component<never> }>,

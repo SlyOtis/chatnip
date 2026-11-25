@@ -144,6 +144,32 @@ pub struct PostGroupInput {
     pub color: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "snake_case")]
+pub struct ProposedGroup {
+    pub name: String,
+    pub conversation_ids: Vec<String>,
+    pub justification: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "snake_case")]
+pub struct GroupProposal {
+    pub reply: String,
+    pub groups: Vec<ProposedGroup>,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub struct PostGroupProposalInput {
+    #[serde(default)]
+    pub instruction: String,
+    #[serde(default)]
+    pub previous: Option<GroupProposal>,
+    #[serde(default)]
+    pub comment: Option<String>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub struct PutGroupInput {

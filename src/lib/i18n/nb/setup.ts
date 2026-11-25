@@ -60,6 +60,7 @@ export default {
   'setup.intelligence.open': 'Åpne innboksen',
   'setup.intelligence.back': 'Koble til en konto',
   'setup.intelligence.origins': { one: '{count} leverandør på', other: '{count} leverandører på' },
+  'setup.intelligence.organise': 'Grupper samtalene mine',
   'setup.tools.title': 'Jobb fra Claude Code og terminalen.',
   'setup.tools.intro': 'Valgfritt. Tillegget lar Claude Code lese og jobbe i innboksene dine gjennom Chatnip, og kommandolinjen gjør det samme fra en terminal. Begge kan settes opp senere under Innstillinger → Utvikler.'
 } satisfies Record<keyof typeof en, Message>
