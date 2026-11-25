@@ -4,6 +4,7 @@
   import { api } from '$lib/tauri'
   import type { ActivityItem } from '$lib/tauri/types'
   import { plainText } from '$lib/messageKind'
+  import { emojiDisplay } from '$lib/emoji'
   import { t } from '$lib/i18n.svelte'
   import MessageViewList, { type ViewItem } from '$lib/components/inbox/MessageViewList.svelte'
 
@@ -27,8 +28,8 @@
   }
 
   function title(item: ActivityItem): string {
+    if (item.kind === 'reaction') return t('inbox.activity.reacted', { name: item.actor ?? t('common.unknown'), emoji: emojiDisplay(item.detail ?? '').unicode ?? item.detail ?? '' })
     const who = item.actor ?? item.message.sender_name ?? t('common.unknown')
-    if (item.kind === 'reaction') return t('inbox.activity.reacted', { name: who, emoji: item.detail ?? '' })
     if (item.kind === 'reply') return t('inbox.activity.replied', { name: who })
     return t('inbox.activity.mentioned', { name: who })
   }
