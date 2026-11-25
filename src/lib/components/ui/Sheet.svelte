@@ -13,9 +13,10 @@
     onclose: () => void
     children?: Snippet
     footer?: Snippet
+    head?: Snippet
   }
 
-  let { label, width = '32rem', anchored = false, emphasis = 'normal', within, movable = true, testid, onclose, children, footer }: Props = $props()
+  let { label, width = '32rem', anchored = false, emphasis = 'normal', within, movable = true, testid, onclose, children, footer, head }: Props = $props()
 
   const inDialog = getContext<boolean | undefined>('dialog') === true
 
@@ -63,6 +64,9 @@
 
 {#if inDialog}
   <div class="flex min-h-0 flex-1 flex-col" data-testid={testid} data-sheet aria-label={label} role="presentation">
+    {#if head}
+      <div class="shrink-0" data-sheet-head>{@render head()}</div>
+    {/if}
     <div class="min-h-0 flex-1 overflow-y-auto" data-sheet-content>{@render children?.()}</div>
     {#if footer}
       <div class="flex items-center gap-2 border-t border-line px-4 py-3" data-sheet-footer>{@render footer()}</div>

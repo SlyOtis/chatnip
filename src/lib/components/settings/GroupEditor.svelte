@@ -1,5 +1,5 @@
 <script module lang="ts">
-  import type { ActionGroup, ContentGroup, Group } from '$lib/tauri/types'
+  import type { ActionGroup, ContentGroup, Group, GroupKind, GroupQuery } from '$lib/tauri/types'
 
   export type GroupEditorScope = 'conversation' | 'action' | 'content'
   export type GroupEditorSaved = Group | ActionGroup | ContentGroup
@@ -8,6 +8,9 @@
     scope: GroupEditorScope
     group_id: string | null
     parent_id: string | null
+    kind?: GroupKind | null
+    query?: GroupQuery | null
+    name?: string | null
   }
 
   export type GroupEditorResult = { saved: GroupEditorSaved } | { deleted: GroupEditorSaved } | { newGroup: string | null } | { newAction: string }
@@ -17,7 +20,7 @@
   import Icon from '@iconify/svelte'
   import { onMount } from 'svelte'
   import { api, tagRecordsStore, groupsStore, loadGroups } from '$lib/tauri'
-  import type { ContentGroupKind, ContentTag, GroupKind, GroupQuery } from '$lib/tauri/types'
+  import type { ContentGroupKind, ContentTag } from '$lib/tauri/types'
   import { emptyQuery, groupFields, parentChoices, serializeQuery, validRegex } from '$lib/tauri/groups'
   import { CONTENT_KINDS } from '$lib/media'
   import { layoutSettings, putLayoutSetting, sortKey, countKey, SORT_CHOICES } from '$lib/layoutSettings'
@@ -36,7 +39,7 @@
     onresult: (result: GroupEditorResult) => void
   }
 
-  let { scope, group_id = null, parent_id = null, onclose, onresult }: Props = $props()
+  let { scope, group_id = null, parent_id = null, kind: presetKind = null, query: presetQuery = null, name: presetName = null, onclose, onresult }: Props = $props()
 
   let subject = $state<Subject | null>(null)
   let picking = $state(false)
@@ -85,12 +88,13 @@
 
   function prime(loaded: Subject) {
     const initial = loaded.group
-    name = initial?.name ?? ''
-    kind = loaded.scope === 'action' ? 'manual' : (loaded.group?.kind ?? 'manual')
+    const fresh = loaded.scope === 'conversation' && !loaded.group
+    name = initial?.name ?? (fresh ? (presetName ?? '') : '')
+    kind = loaded.scope === 'action' ? 'manual' : (loaded.group?.kind ?? (fresh ? (presetKind ?? 'manual') : 'manual'))
     parent = initial?.parent_id ?? parent_id ?? ''
     tagId = loaded.scope === 'conversation' ? (loaded.group?.tag_id ?? '') : ''
     rule = loaded.scope === 'content' ? (loaded.group?.rule ?? '') : ''
-    query = loaded.scope === 'conversation' ? (loaded.group?.query ?? emptyQuery()) : emptyQuery()
+    query = loaded.scope === 'conversation' ? (loaded.group?.query ?? (fresh ? presetQuery : null) ?? emptyQuery()) : emptyQuery()
     icon = initial?.icon ?? null
     color = loaded.scope === 'conversation' ? (loaded.group?.color ?? null) : null
     reading = loaded.scope === 'conversation' && loaded.group?.mode === 'read'

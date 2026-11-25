@@ -3,6 +3,7 @@ import type { Message } from '$lib/tauri'
 export interface SearchModalData {
   query: string;
   conversation_id?: string;
+  group_id?: string;
   filters?: {
     provider?: string;
     conversation_type?: string;
@@ -33,6 +34,7 @@ export interface EmailComposeModalData {
   to?: string[];
   subject?: string;
   conversation_id?: string;
+  group_id?: string;
   provider_id?: string;
   body?: string;
   cc?: string[];

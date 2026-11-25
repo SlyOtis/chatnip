@@ -8,7 +8,7 @@
   import { navigateMain } from '$lib/dialog'
   import { api, conversationsById, conversationsStore, conversationStore, peopleStore, groupsStore, splitsStore, tagsStore, casesStore, openCasePicker, openNewChat, loadGroups, loadTags } from '$lib/tauri'
   import type { Action, CalendarEvent, CaseFile, ContentItem, Conversation, Group, Inbox, Message, Person, Tag } from '$lib/tauri/types'
-  import { buildTree, flattenTree } from '$lib/tauri/groups'
+  import { buildTree, flattenTree, openGroupEditor } from '$lib/tauri/groups'
   import { myUserIds, personEmail } from '$lib/tauri/people'
   import { chatAvatar, personAvatar } from '$lib/avatar'
   import { activeSplit, inboxView, inboxSheet, markDone, moveToGroup, openGroup, openInbox, openMessage, openTag, toggleUnread, type InboxView } from '$lib/inbox'
@@ -20,7 +20,7 @@
   import { formatDate, t, type MessageKey } from '$lib/i18n.svelte'
   import { renderEmojiText } from '$lib/emoji'
   import { SETTING_SECTIONS, featureShown, settingHref } from '$lib/settings'
-  import { SCOPES, cycleScope, filterAt, filterCompletions, highlightParts, inScope, operatorAt, rank, scopeOf, searchFilters, snippetParts, uniqueTokens, visibleItems, withFilter, withoutFilter, withoutOperator, type GroupKind, type Scope, type SearchFilter, type SnippetPart, type Token } from '$lib/palette'
+  import { SCOPES, cycleScope, filterAt, filterCompletions, highlightParts, inScope, operatorAt, rank, scopeOf, searchFilters, searchGroupQuery, snippetParts, uniqueTokens, visibleItems, withFilter, withoutFilter, withoutOperator, type GroupKind, type Scope, type SearchFilter, type SnippetPart, type Token } from '$lib/palette'
   import { Avatar, Button, Kbd, Segmented, Sheet, TagMark } from '$lib/components/ui'
   import ProviderIcon from '$lib/components/icons/ProviderIcon.svelte'
 
@@ -65,10 +65,11 @@
   interface Props {
     query?: string
     conversation_id?: string | null
+    group_id?: string | null
     onclose: () => void
   }
 
-  let { query = '', conversation_id = null, onclose }: Props = $props()
+  let { query = '', conversation_id = null, group_id = null, onclose }: Props = $props()
 
   let searchQuery = $state('')
   let tokens = $state<Token[]>([])
@@ -118,7 +119,6 @@
     }
     return [...ids]
   })
-  const splitName = $derived($splitsStore.find((split) => split.id === $activeSplit)?.name ?? null)
 
   onMount(() => {
     const scoped = conversation_id ? $conversationsById.get(conversation_id) : undefined
@@ -412,7 +412,6 @@
     return list
   })
 
-  const counts = $derived(groups.filter((group) => group.key !== 'suggestions' && group.key !== 'recent' && group.key !== 'provider').map((group) => `${group.entries.length + group.hidden} ${group.label.toLowerCase()}`))
   const selected = $derived(selectable[selectedIndex] ?? null)
   const scopeOptions = $derived(SCOPES.map((entry) => ({ value: entry.value, label: t(entry.label) })))
 
@@ -476,8 +475,19 @@
     }
   }
 
+  async function saveFilter() {
+    if (!filtering) return
+    const result = await openGroupEditor('conversation', null, group_id, { kind: 'query', query: searchGroupQuery(words, tokens, parsedFilters.filters), name: text })
+    if (result && 'saved' in result) modalsClose()
+  }
+
   function handleKeydown(e: KeyboardEvent) {
     if (drafting) return
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault()
+      saveFilter()
+      return
+    }
     if (e.key === 'Tab') {
       e.preventDefault()
       if ((operator || filterOperator) && (selected?.kind === 'suggestion' || selected?.kind === 'filter')) {
@@ -545,7 +555,45 @@
   <span class="flex size-7 items-center justify-center"><span class="size-2.5 rounded-full" style:background={color}></span></span>
 {/snippet}
 
-<Sheet testid="search" label={t('modals.palette')} width="46rem" emphasis="strong" onclose={modalsClose}>
+{#snippet searchHead()}
+  <div class="flex min-w-0 items-center gap-2.5 border-b border-line px-4 py-3">
+    <Icon icon="lucide:search" class="shrink-0 text-[1.2em] text-ink-3" />
+    <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+      {#each tokens as token, i (token.kind + token.id)}
+        <span class="inline-flex h-6 max-w-[14rem] shrink-0 items-center gap-1 rounded-[0.4rem] bg-accent-soft pl-1.5 pr-0.5 text-[12.5px] text-ink">
+          <span class="font-mono text-[11px] text-ink-3">{token.kind === 'tag' ? '#' : '@'}</span>
+          <span class="min-w-0 {line}">{token.label}</span>
+          <button type="button" class="flex size-5 items-center justify-center rounded-[0.3rem] text-ink-3 hover:text-ink" aria-label={t('modals.removeToken', { name: token.label })} onclick={() => (tokens = tokens.filter((_, index) => index !== i))}><Icon icon="lucide:x" class="text-[11px]" /></button>
+        </span>
+      {/each}
+      {#each parsedFilters.filters as filter (filter.raw)}
+        <span class="inline-flex h-6 max-w-[14rem] shrink-0 items-center gap-1 rounded-[0.4rem] bg-paper-3 pl-1.5 pr-0.5 text-[12.5px] text-ink" data-testid="search-filter" data-key={filter.key}>
+          <span class="font-mono text-[11px] text-ink-3">{filter.key}:</span>
+          <span class="min-w-0 {line}">{filter.value}</span>
+          <button type="button" class="flex size-5 items-center justify-center rounded-[0.3rem] text-ink-3 hover:text-ink" aria-label={t('modals.removeToken', { name: filter.raw })} onclick={() => dropFilter(filter)}><Icon icon="lucide:x" class="text-[11px]" /></button>
+        </span>
+      {/each}
+      <input
+        data-testid="search-input"
+        type="text"
+        bind:this={searchInput}
+        bind:value={searchQuery}
+        placeholder={tokens.length ? t('modals.placeholder.within') : t('modals.placeholder.everything')}
+        class="h-8 min-w-[8rem] flex-1 bg-transparent text-[1.15em] tracking-tight text-ink outline-none placeholder:text-ink-3"
+        onkeydown={handleKeydown}
+      />
+    </div>
+    {#if isSearching}
+      <Icon icon="lucide:loader-circle" class="shrink-0 animate-spin text-[0.95em] text-ink-3" />
+    {/if}
+    <button type="button" class="shrink-0 rounded-[0.3rem] border border-line bg-paper-3 px-2 py-0.5 font-mono text-[0.75em] text-ink-3 hover:text-ink" aria-label={t('common.close')} onclick={modalsClose}>Esc</button>
+  </div>
+  <div class="border-b border-line px-4 py-2">
+    <Segmented testid="search-scope" label={t('modals.scope.label')} size="sm" stretch value={scope} options={scopeOptions} onchange={(next) => { scope = next as Scope; selectedIndex = 0 }} />
+  </div>
+{/snippet}
+
+<Sheet testid="search" label={t('modals.palette')} width="46rem" emphasis="strong" onclose={modalsClose} head={drafting && (promptKind !== 'rule' || current) ? undefined : searchHead}>
   {#if drafting && (promptKind !== 'rule' || current)}
     {@const prompt = prompts[promptKind]}
     <div class="flex flex-col gap-3 px-5 pb-4 pt-5">
@@ -575,67 +623,9 @@
       </div>
     </div>
   {:else}
-    <div class="flex flex-col gap-2.5 border-b border-line px-4 pb-2.5 pt-3.5">
-      <div class="flex min-w-0 items-center gap-2.5">
-        <Icon icon="lucide:search" class="shrink-0 text-[18px] text-ink-3" />
-        <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-          {#each tokens as token, i (token.kind + token.id)}
-            <span class="inline-flex h-6 max-w-[14rem] shrink-0 items-center gap-1 rounded-[0.4rem] bg-accent-soft pl-1.5 pr-0.5 text-[12.5px] text-ink">
-              <span class="font-mono text-[11px] text-ink-3">{token.kind === 'tag' ? '#' : '@'}</span>
-              <span class="min-w-0 {line}">{token.label}</span>
-              <button type="button" class="flex size-5 items-center justify-center rounded-[0.3rem] text-ink-3 hover:text-ink" aria-label={t('modals.removeToken', { name: token.label })} onclick={() => (tokens = tokens.filter((_, index) => index !== i))}><Icon icon="lucide:x" class="text-[11px]" /></button>
-            </span>
-          {/each}
-          {#each parsedFilters.filters as filter (filter.raw)}
-            <span class="inline-flex h-6 max-w-[14rem] shrink-0 items-center gap-1 rounded-[0.4rem] bg-paper-3 pl-1.5 pr-0.5 text-[12.5px] text-ink" data-testid="search-filter" data-key={filter.key}>
-              <span class="font-mono text-[11px] text-ink-3">{filter.key}:</span>
-              <span class="min-w-0 {line}">{filter.value}</span>
-              <button type="button" class="flex size-5 items-center justify-center rounded-[0.3rem] text-ink-3 hover:text-ink" aria-label={t('modals.removeToken', { name: filter.raw })} onclick={() => dropFilter(filter)}><Icon icon="lucide:x" class="text-[11px]" /></button>
-            </span>
-          {/each}
-          <input
-            data-testid="search-input"
-            type="text"
-            bind:this={searchInput}
-            bind:value={searchQuery}
-            placeholder={tokens.length ? t('modals.placeholder.within') : t('modals.placeholder.everything')}
-            class="h-8 min-w-[8rem] flex-1 bg-transparent text-[18px] tracking-tight text-ink outline-none placeholder:text-ink-3"
-            onkeydown={handleKeydown}
-          />
-        </div>
-        {#if isSearching}
-          <Icon icon="lucide:loader-circle" class="shrink-0 animate-spin text-[15px] text-ink-3" />
-        {/if}
-      </div>
-      <div class="flex w-full items-center gap-2">
-        <div class="min-w-0 flex-1">
-          <Segmented testid="search-scope" label={t('modals.scope.label')} size="sm" stretch value={scope} options={scopeOptions} onchange={(next) => { scope = next as Scope; selectedIndex = 0 }} />
-        </div>
-        <Kbd keys="⇥" class="shrink-0" />
-      </div>
-      <div class="flex min-w-0 items-center gap-2 whitespace-nowrap text-[12px] text-ink-3">
-        {#if filtering && !operator}
-          <span class="min-w-0 shrink {line} font-mono">{counts.join(' · ') || t(isSearching ? 'modals.search.searching' : 'modals.search.noResults')}</span>
-        {/if}
-        <span class="ml-auto flex min-w-0 shrink items-center gap-1.5">
-          <span class="shrink-0">{t('modals.in')}</span>
-          {#if current}
-            <ProviderIcon providers={marks(current)} size="xs" max={2} class="shrink-0" />
-            <span class="min-w-0 {line} text-ink-2">{current.name}</span>
-          {:else}
-            <span class="min-w-0 {line} text-ink-2">{splitName ?? t('modals.everything')}</span>
-          {/if}
-        </span>
-      </div>
-    </div>
-
     <div bind:this={resultsContainer} class="min-h-0 flex-1 overflow-y-auto px-2 py-1.5" role="menu">
       {#each groups as group (group.key)}
-        <div class="flex items-center gap-2 px-2 pb-1 pt-3 text-[12px] font-medium text-ink-3 first:pt-1.5">
-          <Icon icon={group.icon} class="text-[13px]" />
-          <span>{group.label}</span>
-          <span class="font-mono text-[11px]">{group.entries.length + group.hidden}</span>
-        </div>
+        <div class="px-2 pb-1 pt-3 text-[0.75em] font-semibold uppercase tracking-[0.05em] text-ink-3 first:pt-1.5">{group.label}</div>
         {#if group.key === 'content'}
           <div class="flex gap-1.5 overflow-x-auto px-2 pb-1">
             {#each group.entries as entry (entry.id)}
@@ -763,14 +753,24 @@
   {/if}
   {#snippet footer()}
     {#if !drafting}
-      <span class="flex items-center gap-1.5 text-[12px] text-ink-3"><Kbd keys="↑ ↓" /> {t('modals.footer.move')}</span>
-      <span class="flex items-center gap-1.5 text-[12px] text-ink-3"><Kbd keys="↵" /> {t(selected?.kind === 'suggestion' ? 'modals.footer.add' : 'modals.footer.open')}</span>
-      {#if selected?.alt}
-        <span class="flex items-center gap-1.5 text-[12px] text-ink-3"><Kbd keys="⌘ ↵" /> {selected.altLabel}</span>
-      {/if}
-      <span class="flex items-center gap-1.5 text-[12px] text-ink-3"><Kbd keys="@ #" /> {t('modals.footer.scope')}</span>
-      <span class="flex items-center gap-1.5 text-[12px] text-ink-3"><Kbd keys="from: is:" /> {t('modals.footer.filters')}</span>
-      <span class="ml-auto flex items-center gap-1.5 text-[12px] text-ink-3"><Kbd keys="esc" /> {t('modals.footer.close')}</span>
+      <div class="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-[0.85em] text-ink-3 [&_kbd]:border [&_kbd]:border-b-2 [&_kbd]:border-line-strong [&_kbd]:bg-paper">
+        <span class="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+          <span class="flex items-center gap-1.5"><Kbd keys="@ #" /> {t('modals.footer.scope')}</span>
+          <span class="flex items-center gap-1.5"><Kbd keys="from: is:" /> {t('modals.footer.filters')}</span>
+        </span>
+        <span class="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1.5">
+          <span class="flex items-center gap-1.5"><Kbd keys="↑ ↓" /> {t('modals.footer.move')}</span>
+          <span class="flex items-center gap-1.5"><Kbd keys="↵" /> {t(selected?.kind === 'suggestion' ? 'modals.footer.add' : 'modals.footer.open')}</span>
+          {#if selected?.alt}
+            <span class="flex items-center gap-1.5"><Kbd keys="⌘ ↵" /> {selected.altLabel}</span>
+          {/if}
+          {#if filtering}
+            <button type="button" data-testid="search-save-filter" class="flex items-center gap-1.5 hover:text-ink" onclick={saveFilter}><Kbd keys="⌘ S" /> {t('modals.footer.saveFilter')}</button>
+          {/if}
+          <span class="flex items-center gap-1.5"><Kbd keys="Tab" /> {t('modals.scope.label').toLowerCase()}</span>
+          <span class="flex items-center gap-1.5"><Kbd keys="Esc" /> {t('modals.footer.close')}</span>
+        </span>
+      </div>
     {/if}
   {/snippet}
 </Sheet>

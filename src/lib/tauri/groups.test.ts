@@ -100,6 +100,11 @@ describe('query builder', () => {
     })
   })
 
+  it('keeps the chats a filter is limited to and drops an empty list', () => {
+    expect(serializeQuery({ ...emptyQuery(), conversation_ids: ['c1', 'c2'] }).conversation_ids).toEqual(['c1', 'c2'])
+    expect(serializeQuery({ ...emptyQuery(), conversation_ids: [] }).conversation_ids).toBeUndefined()
+  })
+
   it('validates regex live', () => {
     expect(validRegex('^inv(oice)?$')).toBeNull()
     expect(validRegex('(')).toMatch(/Invalid regular expression/)
