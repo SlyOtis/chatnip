@@ -6,8 +6,6 @@
   import { Button, Field, IconPicker, Segmented, Sheet } from '$lib/components/ui'
   import SourcePicker from '$lib/components/conversation/SourcePicker.svelte'
   import ActionChoice from '$lib/components/conversation/ActionChoice.svelte'
-  import { defaultRoutes } from '$lib/pipe'
-  import Icon from '@iconify/svelte'
   import { t } from '$lib/i18n.svelte'
 
   interface Props extends NewChatTarget {
@@ -30,11 +28,6 @@
   let failure = $state<string | null>(null)
 
   const ready = $derived(name.trim().length > 0 && !busy)
-  const preview = $derived.by(() => {
-    const picked = actions.filter((a) => chosen.includes(a.id))
-    const receipts = copyReceipts ? actions.find((a) => a.key === RECEIPTS_KEY) : undefined
-    return [...(receipts ? [receipts] : []), ...picked].map((a) => ({ name: a.name, outputs: a.outputs.map((p) => `${p.name}: ${p.type}`).join(', '), lands: defaultRoutes(a.outputs).length > 0 && mode === 'read' }))
-  })
 
   onMount(() => {
     api.getActions().then((list) => (actions = list)).catch(() => {})
@@ -74,7 +67,6 @@
       </div>
       <div class="flex flex-col gap-1.5">
         <p class="text-[13px] text-ink">{mode === 'read' ? t('chats.source.title') : t('chats.source.writesThrough')}</p>
-        {#if mode === 'write'}<p class="text-[12px] leading-5 text-ink-3">{t('chats.new.throughHint')}</p>{/if}
         {#key mode}<SourcePicker {sources} writes={mode === 'write'} onchange={(next) => (sources = next)} />{/key}
       </div>
       {#if mode === 'read'}
@@ -86,22 +78,7 @@
       <div class="flex flex-col gap-1.5">
         <p class="text-[13px] text-ink">{t('chats.actions.title')} <span class="text-[12px] text-ink-3">{t('chats.new.optional')}</span></p>
         <p class="text-[12px] leading-5 text-ink-3">{mode === 'read' ? t('chats.actions.hintRead') : t('chats.actions.hintWrite')}</p>
-        <ActionChoice {actions} {chosen} {copyReceipts} onchange={(next) => (chosen = next)} oncopy={(on) => (copyReceipts = on)} />
-        {#if preview.length}
-          <ul class="flex flex-col gap-1 border-t border-line pt-2">
-            <li class="flex items-center gap-1.5 text-[12px] text-ink-3"><Icon icon="lucide:folder-input" class="text-[13px]" />{t('chats.pipe.sources', { count: sources.length })}</li>
-            {#each preview as step (step.name)}
-              <li class="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-1.5 text-[12px]">
-                <Icon icon="lucide:arrow-down" class="mt-0.5 text-[12px] text-ink-3" />
-                <span class="flex min-w-0 flex-col">
-                  <span class="text-ink">{step.name}</span>
-                  <span class="overflow-hidden text-ellipsis whitespace-nowrap font-mono text-[11px] text-ink-3">{t('chats.pipe.out')} {step.outputs || t('chats.pipe.noOutputs')}</span>
-                  <span class="{step.lands ? 'text-ink-2' : 'text-ink-3'}">{step.lands ? t('chats.pipe.landsHere') : t('chats.pipe.nowhere')}</span>
-                </span>
-              </li>
-            {/each}
-          </ul>
-        {/if}
+        <div class="max-h-[9rem] min-w-0 overflow-y-auto [scrollbar-gutter:stable]"><ActionChoice {actions} {chosen} {copyReceipts} onchange={(next) => (chosen = next)} oncopy={(on) => (copyReceipts = on)} /></div>
       </div>
       {#if failure}<p data-testid="new-chat-failure" class="text-[12.5px] text-error-600">{failure}</p>{/if}
       <button type="submit" class="hidden" aria-hidden="true" tabindex="-1"></button>

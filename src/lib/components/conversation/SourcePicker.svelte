@@ -39,22 +39,22 @@
       case 'chat':
         return $chatsStore.filter((c) => c.conversation_id !== self).map((c) => ({ source: { kind: 'conversation', id: c.conversation_id }, label: c.name, detail: c.mode === 'read' ? t('chats.mode.read') : t('chats.mode.write'), icon: c.icon ?? 'lucide:book-open' }))
       case 'group':
-        return $groupsStore.map((g) => ({ source: { kind: 'group', id: g.id }, label: g.name, detail: g.kind === 'query' ? t('chats.source.savedSearch') : t('chats.source.group'), icon: g.icon ?? (g.kind === 'query' ? 'lucide:search' : 'lucide:folder') }))
+        return $groupsStore.filter((g) => g.kind !== 'query').map((g) => ({ source: { kind: 'group', id: g.id }, label: g.name, detail: t('chats.source.group'), icon: g.icon ?? 'lucide:folder' }))
       case 'tag':
         return $tagRecordsStore.filter((tag) => tag.kind === 'tag').map((tag) => ({ source: { kind: 'tag', id: tag.id }, label: tag.name, detail: '', icon: 'lucide:tag' }))
       case 'person':
         return $peopleStore.filter((p) => p.is_human).map((p) => ({ source: { kind: 'person', id: p.id }, label: p.display_name, detail: p.primary_email ?? '', icon: 'lucide:user', avatar: personAvatar(p) }))
-      default: {
-        const text = query.trim()
-        return text ? [{ source: { kind: 'query', query: { text, sort: 'activity', direction: 'desc' } }, label: t('chats.source.searchFor', { text }), detail: '', icon: 'lucide:search' }] : []
-      }
+      default:
+        return $groupsStore.filter((g) => g.kind === 'query').map((g) => ({ source: { kind: 'group', id: g.id }, label: g.name, detail: t('chats.source.savedSearch'), icon: g.icon ?? 'lucide:filter' }))
     }
   })
 
   const shown = $derived.by(() => {
-    if (kind === 'query') return choices
-    const needle = query.trim().toLowerCase()
-    return (needle ? choices.filter((c) => `${c.label} ${c.detail}`.toLowerCase().includes(needle)) : choices).slice(0, 60)
+    const text = query.trim()
+    const needle = text.toLowerCase()
+    const found = (needle ? choices.filter((c) => `${c.label} ${c.detail}`.toLowerCase().includes(needle)) : choices).slice(0, 60)
+    if (kind !== 'query' || !text) return found
+    return [...found, { source: { kind: 'query', query: { text, sort: 'activity', direction: 'desc' } }, label: t('chats.source.searchFor', { text }), detail: '', icon: 'lucide:search' } satisfies Choice]
   })
 
   function describe(source: ChatSource): { label: string; icon: string } {
@@ -66,7 +66,7 @@
       }
       case 'group': {
         const group = $groupsStore.find((g) => g.id === source.id)
-        return { label: group?.name ?? source.id ?? '', icon: group?.icon ?? 'lucide:folder' }
+        return { label: group?.name ?? source.id ?? '', icon: group?.icon ?? (group?.kind === 'query' ? 'lucide:filter' : 'lucide:folder') }
       }
       case 'tag':
         return { label: $tagRecordsStore.find((tag) => tag.id === source.id)?.name ?? source.id ?? '', icon: 'lucide:tag' }
@@ -80,7 +80,7 @@
 
 <div class="flex flex-col gap-2">
   {#if chosen && sources.length}
-    <ul class="flex flex-col">
+    <ul class="flex max-h-[6rem] min-w-0 flex-col overflow-y-auto [scrollbar-gutter:stable]">
       {#each sources as source, i (i)}
         {@const shownSource = describe(source)}
         <li data-testid="source-chosen" data-kind={source.kind} data-id={source.id ?? ''} class="group/source grid h-7 grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-1.5 text-[13px] text-ink">
@@ -97,7 +97,7 @@
   {/if}
   {#if writes}
     <input class="h-8 w-full border-b border-line bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-3 focus:border-ink-3" data-testid="source-find" placeholder={t('chats.source.findChats')} aria-label={t('chats.source.findChats')} bind:value={query} />
-    <ul class="max-h-[16rem] overflow-y-auto">
+    <ul class="max-h-[12rem] min-w-0 overflow-y-auto [scrollbar-gutter:stable]">
       {#each merged as conversation (conversation.id)}
         {@const on = sources.some((s) => s.kind === 'conversation' && s.id === conversation.id)}
         <li>
@@ -123,7 +123,7 @@
     {/each}
   </div>
   <input class="h-8 w-full border-b border-line bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-3 focus:border-ink-3" placeholder={kind === 'query' ? t('chats.source.searchPlaceholder') : t('chats.source.filter')} data-testid="source-filter" aria-label={t('chats.source.filter')} bind:value={query} />
-  <ul class="max-h-[16rem] overflow-y-auto">
+  <ul class="max-h-[12rem] min-w-0 overflow-y-auto [scrollbar-gutter:stable]">
     {#each shown as choice (JSON.stringify(choice.source))}
       {@const on = sources.some((s) => sameSource(s, choice.source))}
       <li>

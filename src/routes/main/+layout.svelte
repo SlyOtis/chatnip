@@ -159,7 +159,7 @@
   function findInConversation() {
     const current = get(conversationsStore).data.find((c) => c.is_current)
     if (modalOpen() || !current) return false
-    modalsShow({ query: '', conversation_id: current.id })
+    modalsShow({ query: '', conversation_id: current.id, group_id: get(activeGroup) ?? undefined })
   }
 
   function setSidebarCollapsed(next: boolean) {
@@ -265,7 +265,7 @@
     })
     registerShortcut({ key: 'Tab', description: 'app.shortcut.nextSplit', category: 'app.shortcutCategory.inbox', action: () => cycleSplit(1) })
     registerShortcut({ key: 'Tab', shift: true, description: 'app.shortcut.previousSplit', category: 'app.shortcutCategory.inbox', action: () => cycleSplit(-1) })
-    registerShortcut({ key: 'k', meta: true, description: 'app.shortcut.search', category: 'app.shortcutCategory.navigation', action: () => !modalOpen() && modalsShow({ query: '' }) })
+    registerShortcut({ key: 'k', meta: true, description: 'app.shortcut.search', category: 'app.shortcutCategory.navigation', action: () => !modalOpen() && modalsShow({ query: '', group_id: get(activeGroup) ?? undefined }) })
     registerShortcut({ key: '/', meta: true, description: 'app.shortcut.shortcuts', category: 'app.shortcutCategory.navigation', action: () => !modalOpen() && modalsShow({ shortcuts: true }) })
     registerShortcut({ key: '?', shift: true, description: 'app.shortcut.shortcuts', category: 'app.shortcutCategory.navigation', action: () => !modalOpen() && modalsShow({ shortcuts: true }) })
     registerShortcut({ key: ',', meta: true, description: 'app.shortcut.settings', category: 'app.shortcutCategory.navigation', action: () => goto('/main/profile') })

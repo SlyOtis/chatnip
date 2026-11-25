@@ -41,7 +41,7 @@ export function imageWindow(width: number | undefined, height: number | undefine
 
 export async function modalsShow(data: ModalData): Promise<void> {
   if ('query' in data) {
-    await openDialog('search', { query: data.query, conversation_id: data.conversation_id ?? null }, { width: 736, height: 560, label: t('modals.palette') })
+    await openDialog('search', { query: data.query, conversation_id: data.conversation_id ?? null, group_id: data.group_id ?? null }, { width: Math.min(736, Math.round(screen.availWidth * 0.92)), height: 560, label: t('modals.palette') })
     return
   }
   if ('shortcuts' in data) {

@@ -36,9 +36,10 @@
     const content = panel?.querySelector<HTMLElement>('[data-sheet-content]')
     if (!content) return null
     const footer = panel?.querySelector<HTMLElement>('[data-sheet-footer]')
+    const head = panel?.querySelector<HTMLElement>('[data-sheet-head]')
     const last = content.lastElementChild
     const natural = last ? last.getBoundingClientRect().bottom - content.getBoundingClientRect().top + content.scrollTop : content.scrollHeight
-    return Math.ceil(natural) + (footer?.offsetHeight ?? 0) + STRIP_PX + 2
+    return Math.ceil(natural) + (head?.offsetHeight ?? 0) + (footer?.offsetHeight ?? 0) + STRIP_PX + 2
   }
 
   function fit() {

@@ -3,7 +3,7 @@
   import { untrack, type Snippet } from 'svelte'
   import { page } from '$app/state'
   import { goto } from '$app/navigation'
-  import { profileSettingsStore, groupsStore, conversationsStore, casesStore, tagRecordsStore, api, loadTags } from '$lib/tauri'
+  import { profileSettingsStore, groupsStore, conversationsStore, casesStore, tagRecordsStore, api, loadTags, loadGroups } from '$lib/tauri'
   import type { Group, Inbox, Tag, SidebarEntry } from '$lib/tauri/types'
   import AccountMenu from './AccountMenu.svelte'
   import { Field, IconPicker, MenuItem, TagMark } from '$lib/components/ui'
@@ -25,7 +25,7 @@
     | { kind: 'group'; group: Group; inbox: Inbox | null }
     | { kind: 'tag'; label: Tag }
 
-  type MenuTarget = Exclude<Target, { kind: 'group' } | { kind: 'inbox' }>
+  type MenuTarget = Exclude<Target, { kind: 'inbox' }>
 
   let { ontoggle }: { ontoggle: () => void } = $props()
 
@@ -98,6 +98,13 @@
     if ('newGroup' in result) groupDialog.set({ group: null, parentId: null, inbox: result.newGroup })
     if ('deleted' in result && $activeInbox === result.deleted.id) openInbox($defaultInbox?.id ?? null)
   }
+  async function removeFilter(group: Group) {
+    menu = null
+    await api.deleteGroup(group.id)
+    await loadGroups()
+    if ($activeGroup === group.id) openGroup(null)
+  }
+
   async function editTag(tag: Tag | null) {
     menu = null
     const saved = await openDialog<{ tag: Tag }>('tag-editor', { tag_id: tag?.id ?? null }, { width: 416, height: 180, label: t(tag ? 'app.tagEditor.edit' : 'app.tagEditor.new') })
@@ -188,11 +195,13 @@
 
   function iconOf(target: MenuTarget): string | null {
     if (target.kind === 'section') return $layoutSettings[viewIconKey(target.key)] || null
+    if (target.kind === 'group') return target.group.icon || null
     return target.label.icon || null
   }
 
   function fallbackOf(target: MenuTarget): string {
     if (target.kind === 'section') return target.fallback
+    if (target.kind === 'group') return 'lucide:filter'
     return 'lucide:tag'
   }
 
@@ -221,7 +230,7 @@
   function openMenu(e: MouseEvent, target: Target) {
     e.preventDefault()
     e.stopPropagation()
-    if (target.kind === 'group') {
+    if (target.kind === 'group' && target.group.kind !== 'query') {
       menu = null
       groupDialog.set({ group: target.group, parentId: target.group.parent_id, inbox: target.inbox })
       return
@@ -594,6 +603,9 @@
     <div class="p-1.5" role="menu">
     {#if target.kind === 'tag'}
       <MenuItem icon="lucide:pencil" testid="rail-menu-edit-tag" onclick={() => editTag(target.label)}>{t('app.tagEditor.edit')}</MenuItem>
+    {:else if target.kind === 'group'}
+      <MenuItem icon="lucide:pencil" testid="rail-menu-edit-filter" onclick={() => { groupDialog.set({ group: target.group, parentId: target.group.parent_id, inbox: target.inbox }); menu = null }}>{t('app.rail.editFilter')}</MenuItem>
+      <MenuItem icon="lucide:trash-2" testid="rail-menu-remove-filter" onclick={() => removeFilter(target.group)}>{t('app.rail.removeFilter')}</MenuItem>
     {:else}
       {#if target.kind === 'section'}
         <MenuItem icon="lucide:pencil" testid="rail-menu-rename" onclick={() => { renameDraft = targetName(target); renaming = true }}>{t('app.rail.rename')}</MenuItem>
