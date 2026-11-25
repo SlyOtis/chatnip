@@ -450,6 +450,18 @@ impl Provider {
         
         log::info!("Fetched {} conversations from provider", conversations.len());
         
+        let empty: std::collections::HashSet<String> = sqlx::query_scalar(
+            "SELECT cp.conversation_id FROM conversation_provider cp
+             WHERE cp.provider_id = ?1
+             AND NOT EXISTS (SELECT 1 FROM message m WHERE m.conversation_id = cp.conversation_id)"
+        )
+        .bind(&self.id)
+        .fetch_all(pool)
+        .await
+        .map_err(|e| format!("Failed to read conversations without messages: {}", e))?
+        .into_iter()
+        .collect();
+
         let mut tx = pool.begin().await
             .map_err(|e| format!("Failed to start transaction: {}", e))?;
         
@@ -579,7 +591,7 @@ impl Provider {
             member_tasks.push((conversation_id.clone(), conversation.members.clone()));
             
             let external_id = conversation.external_id.clone();
-            if !fresh && !external_id.is_empty() && narrowed.as_ref().is_some_and(|touched| !touched.contains(&external_id)) {
+            if !fresh && !external_id.is_empty() && !empty.contains(&conversation_id) && narrowed.as_ref().is_some_and(|touched| !touched.contains(&external_id)) {
                 continue;
             }
             message_fetch_tasks.push((
@@ -1528,6 +1540,8 @@ mod tests {
     struct Fake {
         provider: Provider,
         round: std::sync::Mutex<u32>,
+        complete: bool,
+        fetched: std::sync::atomic::AtomicU32,
     }
 
     #[async_trait::async_trait]
@@ -1554,6 +1568,7 @@ mod tests {
             Ok(vec![crate::providers::traits::ResponseConversation { external_id: "C1".into(), name: "dev".into(), conversation_type: ConversationType::Channel, members: Vec::new(), last_activity: Utc::now(), metadata: HashMap::new() }])
         }
         async fn sync_messages(&self, _: &ProviderAuth, _: &str, _: Option<DateTime<Utc>>, _: Option<u32>) -> Result<Vec<ResponseMessage>, String> {
+            self.fetched.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             let anna = crate::providers::traits::ResponseUser { id: "U0ANNA".into(), email: Some("anna.berg@client.example".into()), display_name: Some("Anna Berg".into()), ..Default::default() };
             let mut first = ResponseMessage { external_id: "m1".into(), conversation_external_id: "C1".into(), sender: anna.clone(), content: "Ny release 🎉".into(), is_read: false, timestamp: Utc::now() - chrono::Duration::minutes(2), r#type: crate::providers::traits::MessageType::Chat, ..Default::default() };
             first.metadata.insert("reactions".into(), serde_json::json!([{ "emoji": "👍", "user": "U0ME" }, { "emoji": ":party_parrot:", "user": "U0ANNA" }]));
@@ -1575,7 +1590,7 @@ mod tests {
             let changes = if *round == 1 { Vec::new() } else { vec![crate::providers::traits::RemoteChange { message_external_id: "m1".into(), is_read: Some(true), ..Default::default() }, crate::providers::traits::RemoteChange { message_external_id: "m2".into(), labels: Some(vec!["Viktig".into()]), ..Default::default() }] };
             let mut cursors = cursors.clone();
             cursors.insert("fake".into(), round.to_string());
-            Ok(crate::providers::traits::Delta { cursors, changes, ..Default::default() })
+            Ok(crate::providers::traits::Delta { cursors, changes, complete: self.complete, ..Default::default() })
         }
     }
 
@@ -1584,7 +1599,7 @@ mod tests {
         let pool = test_pool().await;
         let profile_id = test_profile(&pool).await;
         let provider_id = test_provider(&pool, &profile_id, "mock").await;
-        let fake = Arc::new(Fake { provider: Provider::load_from_db(&pool, &provider_id).await.unwrap(), round: std::sync::Mutex::new(0) });
+        let fake = Arc::new(Fake { provider: Provider::load_from_db(&pool, &provider_id).await.unwrap(), round: std::sync::Mutex::new(0), complete: false, fetched: std::sync::atomic::AtomicU32::new(0) });
         Provider::load_from_db(&pool, &provider_id).await.unwrap().ingest(&pool, None, fake.clone()).await.unwrap();
         let (content, metadata, is_read): (String, String, bool) = sqlx::query_as("SELECT content, metadata, is_read FROM message WHERE provider_id = ?1 AND external_id = 'm1'").bind(&provider_id).fetch_one(&pool).await.unwrap();
         assert_eq!(content, "Ny release :tada:");
@@ -1606,5 +1621,26 @@ mod tests {
         let labels: String = sqlx::query_scalar("SELECT json_extract(metadata, '$.labels') FROM message WHERE provider_id = ?1 AND external_id = 'm2'").bind(&provider_id).fetch_one(&pool).await.unwrap();
         assert_eq!(labels, "[\"Viktig\"]");
         assert_eq!(Provider::load_from_db(&pool, &provider_id).await.unwrap().cursors().get("fake").map(String::as_str), Some("2"));
+    }
+
+    #[tokio::test]
+    async fn a_conversation_without_messages_is_fetched_again_whatever_the_delta_says() {
+        let pool = test_pool().await;
+        let profile_id = test_profile(&pool).await;
+        let provider_id = test_provider(&pool, &profile_id, "mock").await;
+        let conversation_id = test_conversation(&pool, "dev", "channel").await;
+        sqlx::query("INSERT INTO conversation_provider (id, conversation_id, provider_id, external_id, is_primary, created_at, updated_at) VALUES ('cp1', ?1, ?2, 'C1', 1, ?3, ?3)")
+            .bind(&conversation_id).bind(&provider_id).bind(Utc::now().to_rfc3339())
+            .execute(&pool).await.unwrap();
+        let mut provider = Provider::load_from_db(&pool, &provider_id).await.unwrap();
+        provider.put_cursors(&pool, &HashMap::from([(CURSOR_FULL.to_string(), Utc::now().to_rfc3339())])).await.unwrap();
+        let fake = Arc::new(Fake { provider: Provider::load_from_db(&pool, &provider_id).await.unwrap(), round: std::sync::Mutex::new(0), complete: true, fetched: std::sync::atomic::AtomicU32::new(0) });
+        let count = || sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM message WHERE conversation_id = ?1").bind(&conversation_id);
+        assert_eq!(count().fetch_one(&pool).await.unwrap(), 0);
+        Provider::load_from_db(&pool, &provider_id).await.unwrap().ingest(&pool, None, fake.clone()).await.unwrap();
+        assert_eq!(fake.fetched.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(count().fetch_one(&pool).await.unwrap(), 2);
+        Provider::load_from_db(&pool, &provider_id).await.unwrap().ingest(&pool, None, fake.clone()).await.unwrap();
+        assert_eq!(fake.fetched.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 }

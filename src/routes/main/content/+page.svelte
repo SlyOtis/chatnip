@@ -1,11 +1,11 @@
 <script lang="ts">
   import { isTyping } from '$lib/shortcuts'
-  import { onMount } from 'svelte'
+  import { onMount, tick } from 'svelte'
   import Icon from '@iconify/svelte'
   import { api, providersStore } from '$lib/tauri'
   import type { ContentGroup, ContentItem, ContentSort, ContentTag, ContentTemplateKind, GifResult } from '$lib/tauri/types'
   import { CONTENT_KINDS, TEMPLATE_KINDS, contentSections, gifSrc, isVisual, kindIcon, placementIndex, readFileAsBase64, type ContentSection } from '$lib/media'
-  import { Button, Field, IconButton, MenuItem, PaneGrid, Segmented, Select, SplitButton } from '$lib/components/ui'
+  import { Button, Field, IconButton, MenuItem, PageHeader, PaneGrid, Segmented, Select, SplitButton } from '$lib/components/ui'
   import ContentTile from '$lib/components/content/ContentTile.svelte'
   import ContentDetail from '$lib/components/content/ContentDetail.svelte'
   import type { ContentImportResult } from '$lib/components/content/ContentImport.svelte'
@@ -46,10 +46,12 @@
   let fileInput = $state<HTMLInputElement>()
   let dragging = $state<{ ids: string[]; from: string | null } | { group: string } | null>(null)
   let dropAt = $state<string | null>(null)
+  let searchOpen = $state(false)
   let timer: ReturnType<typeof setTimeout> | undefined
   let request = 0
 
   const searching = $derived(query.trim().length > 0)
+  const showSearch = $derived(searchOpen || searching)
   const sortOptions = $derived((searching ? SORTS : SORTS.filter((option) => option.value !== 'relevance')).map((option) => ({ value: option.value, label: t(option.label) })))
   const shown = $derived((searching ? ranked : library).filter((item) => !favouritesOnly || item.is_favourite))
   const sections = $derived(searching ? [] : contentSections(groups, shown))
@@ -294,6 +296,23 @@
     }
   }
 
+  async function openSearch() {
+    searchOpen = true
+    await tick()
+    document.getElementById('content-search')?.focus()
+  }
+
+  function toggleSearch() {
+    if (showSearch && !searching) searchOpen = false
+    else openSearch()
+  }
+
+  function searchKeydown(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || searching) return
+    e.stopPropagation()
+    searchOpen = false
+  }
+
   function handleKeydown(e: KeyboardEvent) {
     const typing = isTyping(e.target)
     if (e.key === 'Escape') {
@@ -301,7 +320,7 @@
       else openId = null
     } else if (e.key === '/' && !typing) {
       e.preventDefault()
-      document.getElementById('content-search')?.focus()
+      openSearch()
     }
   }
 
@@ -357,35 +376,44 @@
   {#snippet pane(key)}
   {#if key === 'library'}
   <div class="relative flex min-h-0 min-w-0 flex-1 flex-col">
-    <header class="shrink-0 border-b border-line px-6 pt-5 pb-3">
-      <div class="flex items-center gap-3">
-        <h1 class="text-[18px] font-semibold tracking-tight text-ink">{t('content.title')}</h1>
-        <span data-testid="content-count" class="font-mono text-[12px] text-ink-3">{library.length}</span>
-        <div class="ml-auto flex items-center gap-1">
-          <Segmented testid="content-sort" label={t('content.sort.label')} size="sm" value={sort} options={sortOptions} onchange={chooseSort} />
-          <IconButton testid="content-favourites" icon="lucide:heart" label={favouritesOnly ? t('content.favouritesAll') : t('content.favouritesOnly')} active={favouritesOnly} tone="signal" size="sm" onclick={() => (favouritesOnly = !favouritesOnly)} />
-          <IconButton testid="content-new-group" icon="lucide:folder-plus" label={t('content.group.new')} size="sm" onclick={() => editGroup(null, null)} />
-          <SplitButton testid="content-upload" label={t('common.upload')} menuLabel={t('content.addMore')} busy={uploading > 0 || importBusy} onclick={() => fileInput?.click()}>
-            {#snippet menu(close)}
-              <MenuItem testid="content-import-url" icon="lucide:link" onclick={() => { close(); importFromUrl() }}>{t('content.importUrl')}</MenuItem>
-              <div class="menu-sep"></div>
-              {#each TEMPLATE_KINDS as kind (kind)}
-                <MenuItem testid="content-create-{kind}" icon={kindIcon(kind)} onclick={() => { close(); createTemplate(kind) }}>{t(CREATE_LABELS[kind])}</MenuItem>
-              {/each}
-              {#each signatureAccounts as provider (provider.id)}
-                <MenuItem testid="content-import-signatures" icon="lucide:signature" onclick={() => { close(); importSignatures(provider.id) }}>{t('content.signature.importFrom', { name: provider.name })}</MenuItem>
-              {/each}
-            {/snippet}
-          </SplitButton>
-          <input bind:this={fileInput} data-testid="content-file" type="file" multiple class="hidden" onchange={(e) => uploadFiles([...(e.currentTarget.files ?? [])])} />
-        </div>
-      </div>
-      <div class="mt-3 flex items-center gap-2">
-        <Icon icon="lucide:search" class="shrink-0 text-[15px] text-ink-3" />
-        <Field id="content-search" data-testid="content-search" bind:value={query} placeholder={t('content.searchPlaceholder')} oninput={handleInput} />
-        <span class="hidden shrink-0 text-[12px] text-ink-3 sm:inline">/</span>
-      </div>
-    </header>
+    <PageHeader testid="content-header">
+      {#snippet title()}
+        <span class="min-w-0 truncate">{t('content.title')}</span>
+        <span data-testid="content-count" class="font-mono text-[12px] font-normal text-ink-3">{library.length}</span>
+      {/snippet}
+      {#snippet actions()}
+        <IconButton testid="content-search-toggle" icon="lucide:search" label={t('common.search')} keys="/" active={showSearch} size="sm" onclick={toggleSearch} />
+        <SplitButton testid="content-upload" label={t('common.upload')} menuLabel={t('content.addMore')} busy={uploading > 0 || importBusy} onclick={() => fileInput?.click()}>
+          {#snippet menu(close)}
+            <MenuItem testid="content-import-url" icon="lucide:link" onclick={() => { close(); importFromUrl() }}>{t('content.importUrl')}</MenuItem>
+            <div class="menu-sep"></div>
+            {#each TEMPLATE_KINDS as kind (kind)}
+              <MenuItem testid="content-create-{kind}" icon={kindIcon(kind)} onclick={() => { close(); createTemplate(kind) }}>{t(CREATE_LABELS[kind])}</MenuItem>
+            {/each}
+            {#each signatureAccounts as provider (provider.id)}
+              <MenuItem testid="content-import-signatures" icon="lucide:signature" onclick={() => { close(); importSignatures(provider.id) }}>{t('content.signature.importFrom', { name: provider.name })}</MenuItem>
+            {/each}
+          {/snippet}
+        </SplitButton>
+        <input bind:this={fileInput} data-testid="content-file" type="file" multiple class="hidden" onchange={(e) => uploadFiles([...(e.currentTarget.files ?? [])])} />
+      {/snippet}
+      {#snippet centre()}
+        {#if showSearch}
+          <div class="flex items-center gap-2 pb-1.5">
+            <Icon icon="lucide:search" class="shrink-0 text-[15px] text-ink-3" />
+            <Field id="content-search" data-testid="content-search" bind:value={query} placeholder={t('content.searchPlaceholder')} oninput={handleInput} onkeydown={searchKeydown} />
+            <span class="hidden shrink-0 text-[12px] text-ink-3 sm:inline">/</span>
+          </div>
+        {/if}
+      {/snippet}
+      {#snippet left()}
+        <Segmented testid="content-sort" label={t('content.sort.label')} size="sm" value={sort} options={sortOptions} onchange={chooseSort} />
+      {/snippet}
+      {#snippet right()}
+        <IconButton testid="content-favourites" icon="lucide:heart" label={favouritesOnly ? t('content.favouritesAll') : t('content.favouritesOnly')} active={favouritesOnly} tone="signal" size="sm" onclick={() => (favouritesOnly = !favouritesOnly)} />
+        <IconButton testid="content-new-group" icon="lucide:folder-plus" label={t('content.group.new')} size="sm" onclick={() => editGroup(null, null)} />
+      {/snippet}
+    </PageHeader>
 
     {#if selected.length}
       <div data-testid="content-bulk" class="flex shrink-0 items-center gap-2 border-b border-line bg-paper-2 px-6 py-2">
