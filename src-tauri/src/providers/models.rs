@@ -417,10 +417,11 @@ impl Provider {
         let auth = self.auth.as_ref()
             .ok_or_else(|| "No auth tokens available".to_string())?;
         
-        let history_days = crate::models::AppSetting::get_u64(pool, crate::models::app_setting::SYNC_HISTORY_DAYS).await.unwrap_or_else(|_| crate::models::app_setting::get_default_u64(crate::models::app_setting::SYNC_HISTORY_DAYS));
+        let history_days = crate::models::AppSetting::get_history_days(pool, &self.id).await.unwrap_or_else(|_| crate::models::app_setting::get_default_u64(crate::models::app_setting::SYNC_HISTORY_DAYS));
+        let history_since = if history_days == 0 { chrono::DateTime::<Utc>::UNIX_EPOCH } else { Utc::now() - chrono::Duration::days(history_days as i64) };
         let since = match self.last_sync_at {
             Some(at) => at - chrono::Duration::hours(1),
-            None => Utc::now() - chrono::Duration::days(history_days as i64),
+            None => history_since,
         };
         let directory_every = crate::models::AppSetting::get_u64(pool, crate::models::app_setting::DIRECTORY_SYNC_INTERVAL_SECONDS).await.unwrap_or_else(|_| crate::models::app_setting::get_default_u64(crate::models::app_setting::DIRECTORY_SYNC_INTERVAL_SECONDS));
         if self.due(CURSOR_DIRECTORY, directory_every, Utc::now()) {
@@ -445,7 +446,6 @@ impl Provider {
         };
         let full = self.due(CURSOR_FULL, FULL_SYNC_SECONDS, Utc::now());
         let narrowed: Option<Vec<String>> = delta.as_ref().filter(|d| d.complete && !full).map(|d| d.conversations.clone());
-        let history_since = Utc::now() - chrono::Duration::days(history_days as i64);
         let conversations = provider_impl.sync_conversations(auth, Some(if full { history_since } else { since })).await
             .map_err(|e| format!("Failed to sync conversations: {}", e))?;
         
@@ -456,6 +456,7 @@ impl Provider {
              JOIN conversation c ON c.id = cp.conversation_id
              WHERE cp.provider_id = ?1
              AND NOT EXISTS (SELECT 1 FROM message m WHERE m.conversation_id = cp.conversation_id)
+             AND c.evicted_at IS NULL
              ORDER BY c.last_activity DESC
              LIMIT 50"
         )
@@ -1847,5 +1848,55 @@ mod tests {
         let mut asked = fake.asked.lock().unwrap().clone();
         asked.sort();
         assert_eq!(asked, vec!["ACTIVE".to_string(), "NEW".to_string()]);
+    }
+    #[tokio::test]
+    async fn an_evicted_conversation_is_not_fetched_by_the_empty_back_fill_until_it_is_opened_again() {
+        let pool = test_pool().await;
+        let profile_id = test_profile(&pool).await;
+        let provider_id = test_provider(&pool, &profile_id, "mock").await;
+        let conversation_id = test_conversation(&pool, "dev", "channel").await;
+        sqlx::query("INSERT INTO conversation_provider (id, conversation_id, provider_id, external_id, is_primary, created_at, updated_at) VALUES ('cp1', ?1, ?2, 'C1', 1, ?3, ?3)")
+            .bind(&conversation_id).bind(&provider_id).bind(Utc::now().to_rfc3339())
+            .execute(&pool).await.unwrap();
+        sqlx::query("UPDATE conversation SET evicted_at = ?1 WHERE id = ?2").bind(Utc::now().to_rfc3339()).bind(&conversation_id).execute(&pool).await.unwrap();
+        let mut provider = Provider::load_from_db(&pool, &provider_id).await.unwrap();
+        provider.put_cursors(&pool, &HashMap::from([(CURSOR_FULL.to_string(), Utc::now().to_rfc3339())])).await.unwrap();
+        let fake = Arc::new(Fake { provider: Provider::load_from_db(&pool, &provider_id).await.unwrap(), round: std::sync::Mutex::new(0), complete: true, fetched: std::sync::atomic::AtomicU32::new(0), none: true, asked: std::sync::Mutex::new(Vec::new()), listed: Vec::new(), listing_since: std::sync::Mutex::new(None) });
+        Provider::load_from_db(&pool, &provider_id).await.unwrap().ingest(&pool, None, fake.clone()).await.unwrap();
+        assert_eq!(fake.fetched.load(std::sync::atomic::Ordering::SeqCst), 0);
+        let count = || sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM message WHERE conversation_id = ?1").bind(&conversation_id);
+        assert_eq!(count().fetch_one(&pool).await.unwrap(), 0);
+
+        sqlx::query("UPDATE conversation SET last_read_at = ?1, evicted_at = NULL WHERE id = ?2").bind(Utc::now().to_rfc3339()).bind(&conversation_id).execute(&pool).await.unwrap();
+        Provider::load_from_db(&pool, &provider_id).await.unwrap().ingest(&pool, None, fake.clone()).await.unwrap();
+        assert_eq!(fake.fetched.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(count().fetch_one(&pool).await.unwrap(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_full_sync_lists_conversations_across_the_providers_own_history_days() {
+        let pool = test_pool().await;
+        let profile_id = test_profile(&pool).await;
+        let provider_id = test_provider(&pool, &profile_id, "mock").await;
+        let other_id = test_provider(&pool, &profile_id, "mock").await;
+        crate::models::AppSetting::put(&pool, &format!("sync.history_days.{provider_id}"), "7").await.unwrap();
+        crate::models::AppSetting::put(&pool, &format!("sync.history_days.{other_id}"), "365").await.unwrap();
+        let fake = listing_fake(&pool, &provider_id, Vec::new()).await;
+        Provider::load_from_db(&pool, &provider_id).await.unwrap().ingest(&pool, None, fake.clone()).await.unwrap();
+        let asked = fake.listing_since.lock().unwrap().expect("the listing was asked");
+        let expected = Utc::now() - chrono::Duration::days(7);
+        assert!((asked - expected).num_seconds().abs() < 5, "asked {asked}, expected {expected}");
+    }
+
+    #[tokio::test]
+    async fn a_provider_with_zero_history_days_lists_conversations_from_the_epoch() {
+        let pool = test_pool().await;
+        let profile_id = test_profile(&pool).await;
+        let provider_id = test_provider(&pool, &profile_id, "mock").await;
+        crate::models::AppSetting::put(&pool, &format!("sync.history_days.{provider_id}"), "0").await.unwrap();
+        let fake = listing_fake(&pool, &provider_id, Vec::new()).await;
+        Provider::load_from_db(&pool, &provider_id).await.unwrap().ingest(&pool, None, fake.clone()).await.unwrap();
+        let asked = fake.listing_since.lock().unwrap().expect("the listing was asked");
+        assert_eq!(asked, DateTime::<Utc>::UNIX_EPOCH);
     }
 }

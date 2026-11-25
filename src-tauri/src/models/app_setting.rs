@@ -16,6 +16,9 @@ pub const SLACK_APP_TOKEN: &str = "slack.app_token";
 pub const SYNC_INTERVAL_SECONDS: &str = "sync.interval_seconds";
 pub const SYNC_LIVE_INTERVAL_SECONDS: &str = "sync.live_interval_seconds";
 pub const SYNC_HISTORY_DAYS: &str = "sync.history_days";
+pub const SYNC_HISTORY_DAYS_PREFIX: &str = "sync.history_days.";
+pub const CACHE_MESSAGES_MB: &str = "cache.messages_mb";
+pub const CACHE_FILES_MB: &str = "cache.files_mb";
 pub const EMOJI_SYNC_INTERVAL_SECONDS: &str = "emoji.sync_interval_seconds";
 pub const DIRECTORY_SYNC_INTERVAL_SECONDS: &str = "directory.sync_interval_seconds";
 pub const PROVIDER_RETRY_ATTEMPTS: &str = "providers.retry_attempts";
@@ -98,7 +101,9 @@ pub const APPEARANCE_PREFIX: &str = "appearance.";
 pub const LAYOUT_PREFIXES: [&str; 4] = ["sidebar.", "list.", "messages.", "shortcuts."];
 pub const ACTION_MOCK_PREFIX: &str = "actions.mock.";
 pub const MAIL_IMAGES_PREFIX: &str = "mail.images.";
-pub const KEYS: [&str; 82] = [
+pub const CACHE_MESSAGES_MB_PREFIX: &str = "cache.messages_mb.";
+pub const CACHE_FILES_MB_PREFIX: &str = "cache.files_mb.";
+pub const KEYS: [&str; 84] = [
     NOTIFICATIONS_ENABLED,
     NOTIFICATIONS_MESSAGES,
     NOTIFICATIONS_MENTIONS,
@@ -130,6 +135,8 @@ pub const KEYS: [&str; 82] = [
     SYNC_INTERVAL_SECONDS,
     SYNC_LIVE_INTERVAL_SECONDS,
     SYNC_HISTORY_DAYS,
+    CACHE_MESSAGES_MB,
+    CACHE_FILES_MB,
     EMOJI_SYNC_INTERVAL_SECONDS,
     DIRECTORY_SYNC_INTERVAL_SECONDS,
     PROVIDER_RETRY_ATTEMPTS,
@@ -379,6 +386,24 @@ impl AppSetting {
             .unwrap_or_else(|| get_default_u64(key)))
     }
 
+    pub async fn get_history_days(pool: &Pool<Sqlite>, provider_id: &str) -> Result<u64, String> {
+        let own = Self::get(pool, &format!("{}{}", SYNC_HISTORY_DAYS_PREFIX, provider_id))
+            .await?
+            .and_then(|v| v.trim().parse::<u64>().ok());
+        match own {
+            Some(days) => Ok(days),
+            None => Self::get_u64(pool, SYNC_HISTORY_DAYS).await,
+        }
+    }
+
+    pub async fn get_cache_limit(pool: &Pool<Sqlite>, key: &str) -> Result<u64, String> {
+        let megabytes = Self::get(pool, key)
+            .await?
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .unwrap_or(0);
+        Ok(megabytes.saturating_mul(1024 * 1024))
+    }
+
     pub async fn get_f64(pool: &Pool<Sqlite>, key: &str) -> Result<f64, String> {
         Ok(Self::get(pool, key)
             .await?
@@ -395,7 +420,7 @@ impl AppSetting {
     }
 
     pub fn allowed(key: &str) -> bool {
-        KEYS.contains(&key) || is_feature_key(key) || key.starts_with(APPEARANCE_PREFIX) || [ACTION_MOCK_PREFIX, MAIL_IMAGES_PREFIX].iter().chain(LAYOUT_PREFIXES.iter()).any(|prefix| key.starts_with(prefix) && key.len() > prefix.len())
+        KEYS.contains(&key) || is_feature_key(key) || key.starts_with(APPEARANCE_PREFIX) || [ACTION_MOCK_PREFIX, MAIL_IMAGES_PREFIX, SYNC_HISTORY_DAYS_PREFIX, CACHE_MESSAGES_MB_PREFIX, CACHE_FILES_MB_PREFIX].iter().chain(LAYOUT_PREFIXES.iter()).any(|prefix| key.starts_with(prefix) && key.len() > prefix.len())
     }
 
     pub fn switches_mock_off(key: &str, value: &str) -> bool {
@@ -640,5 +665,52 @@ mod tests {
         let default = get_default(VOICE_MODEL_URL).unwrap();
         let recommended = WHISPER_SUGGESTIONS.iter().filter(|s| default == format!("https://huggingface.co/{}/resolve/main/{}", s.repo, s.file)).count();
         assert_eq!(recommended, 1);
+    }
+
+    #[test]
+    fn per_provider_history_and_cache_keys_are_allowed_and_the_bare_prefixes_are_refused() {
+        for key in ["sync.history_days.p1", "cache.messages_mb", "cache.files_mb", "cache.messages_mb.p1", "cache.files_mb.p1"] {
+            assert!(AppSetting::allowed(key), "{key}");
+        }
+        for key in ["sync.history_days.", "cache.messages_mb.", "cache.files_mb.", "cache.other", "cache.messages_mb_x"] {
+            assert!(!AppSetting::allowed(key), "{key}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_provider_without_its_own_history_days_uses_the_global_value() {
+        let pool = test_pool().await;
+        assert_eq!(AppSetting::get_history_days(&pool, "p1").await.unwrap(), 30);
+        AppSetting::put(&pool, SYNC_HISTORY_DAYS, "90").await.unwrap();
+        assert_eq!(AppSetting::get_history_days(&pool, "p1").await.unwrap(), 90);
+    }
+
+    #[tokio::test]
+    async fn a_provider_history_value_wins_and_zero_means_everything() {
+        let pool = test_pool().await;
+        AppSetting::put(&pool, SYNC_HISTORY_DAYS, "90").await.unwrap();
+        AppSetting::put(&pool, "sync.history_days.p1", "7").await.unwrap();
+        AppSetting::put(&pool, "sync.history_days.p2", "0").await.unwrap();
+        assert_eq!(AppSetting::get_history_days(&pool, "p1").await.unwrap(), 7);
+        assert_eq!(AppSetting::get_history_days(&pool, "p2").await.unwrap(), 0);
+        assert_eq!(AppSetting::get_history_days(&pool, "p3").await.unwrap(), 90);
+        AppSetting::put(&pool, "sync.history_days.p1", "").await.unwrap();
+        assert_eq!(AppSetting::get_history_days(&pool, "p1").await.unwrap(), 90);
+    }
+
+    #[tokio::test]
+    async fn a_cache_limit_is_megabytes_converted_to_bytes_and_unset_or_unreadable_is_none() {
+        let pool = test_pool().await;
+        assert_eq!(AppSetting::get_cache_limit(&pool, CACHE_MESSAGES_MB).await.unwrap(), 0);
+        AppSetting::put(&pool, CACHE_MESSAGES_MB, "5").await.unwrap();
+        assert_eq!(AppSetting::get_cache_limit(&pool, CACHE_MESSAGES_MB).await.unwrap(), 5 * 1024 * 1024);
+        AppSetting::put(&pool, "cache.files_mb.p1", "2").await.unwrap();
+        assert_eq!(AppSetting::get_cache_limit(&pool, "cache.files_mb.p1").await.unwrap(), 2 * 1024 * 1024);
+        AppSetting::put(&pool, CACHE_MESSAGES_MB, "0").await.unwrap();
+        assert_eq!(AppSetting::get_cache_limit(&pool, CACHE_MESSAGES_MB).await.unwrap(), 0);
+        AppSetting::put(&pool, CACHE_MESSAGES_MB, "lots").await.unwrap();
+        assert_eq!(AppSetting::get_cache_limit(&pool, CACHE_MESSAGES_MB).await.unwrap(), 0);
+        AppSetting::put(&pool, CACHE_MESSAGES_MB, "").await.unwrap();
+        assert_eq!(AppSetting::get_cache_limit(&pool, CACHE_MESSAGES_MB).await.unwrap(), 0);
     }
 }

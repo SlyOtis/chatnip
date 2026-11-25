@@ -28,6 +28,7 @@
   import { formatDate, t } from '$lib/i18n.svelte';
   import type { SettingField } from '$lib/settings';
   import SettingFields from './SettingFields.svelte';
+  import CacheSettings from './CacheSettings.svelte';
 
   interface Props {
     showCredentials?: boolean;
@@ -305,5 +306,6 @@
     <Section title={t('settings.connections.sync')}>
       <SettingFields fields={syncFields} />
     </Section>
+    <CacheSettings />
   {/if}
 </div>

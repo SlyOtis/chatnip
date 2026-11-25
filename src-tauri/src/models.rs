@@ -449,6 +449,8 @@ pub struct Conversation {
     pub deleted_at: Option<String>,
     pub person_id: Option<String>,
     pub favourite_position: Option<i64>,
+    pub last_read_at: Option<String>,
+    pub evicted_at: Option<String>,
     pub tags: Vec<tag::ObjectTag>,
     pub notification_level: String,
     pub summary: Option<String>,
@@ -981,6 +983,8 @@ impl Conversation {
             deleted_at: row.try_get("deleted_at").ok().flatten(),
             person_id: row.try_get("person_id").ok().flatten(),
             favourite_position: row.try_get("favourite_position").ok().flatten(),
+            last_read_at: row.try_get("last_read_at").ok().flatten(),
+            evicted_at: row.try_get("evicted_at").ok().flatten(),
             tags: Vec::new(),
             notification_level: row.try_get("notification_level").unwrap_or("all".to_string()),
             summary: row.get("summary"),
@@ -2167,6 +2171,36 @@ mod tests {
         assert_eq!(conversation.conversation_type, "chat");
         assert_eq!(conversation.group_type, "auto");
         assert_eq!(conversation.message_count, 0);
+    }
+
+    #[tokio::test]
+    async fn a_new_conversation_has_the_read_and_evicted_columns_empty() {
+        let pool = test_pool().await;
+        let conv_id = test_conversation(&pool, "Chat", "chat").await;
+        let (read, evicted): (Option<String>, Option<String>) = sqlx::query_as("SELECT last_read_at, evicted_at FROM conversation WHERE id = ?1").bind(&conv_id).fetch_one(&pool).await.unwrap();
+        assert_eq!((read, evicted), (None, None));
+        let row = sqlx::query("SELECT * FROM conversation WHERE id = ?1").bind(&conv_id).fetch_one(&pool).await.unwrap();
+        let conversation = Conversation::from_row(row).unwrap();
+        assert_eq!((conversation.last_read_at, conversation.evicted_at), (None, None));
+    }
+
+    #[tokio::test]
+    async fn last_read_at_is_read_into_the_conversation_after_the_read_statements_run() {
+        let pool = test_pool().await;
+        let conv_id = test_conversation(&pool, "Chat", "chat").await;
+        let now = "2026-03-04T05:06:07+00:00";
+        sqlx::query("UPDATE conversation SET unread_count = 0, last_read_at = ?1, updated_at = ?1 WHERE id = ?2").bind(now).bind(&conv_id).execute(&pool).await.unwrap();
+        let row = sqlx::query("SELECT * FROM conversation WHERE id = ?1").bind(&conv_id).fetch_one(&pool).await.unwrap();
+        assert_eq!(Conversation::from_row(row).unwrap().last_read_at.as_deref(), Some(now));
+
+        sqlx::query("UPDATE conversation SET evicted_at = ?1 WHERE id = ?2").bind(now).bind(&conv_id).execute(&pool).await.unwrap();
+        let row = sqlx::query("SELECT * FROM conversation WHERE id = ?1").bind(&conv_id).fetch_one(&pool).await.unwrap();
+        assert_eq!(Conversation::from_row(row).unwrap().evicted_at.as_deref(), Some(now));
+
+        sqlx::query("UPDATE conversation SET last_read_at = ?1, evicted_at = NULL WHERE id = ?2").bind("2026-03-05T00:00:00+00:00").bind(&conv_id).execute(&pool).await.unwrap();
+        let row = sqlx::query("SELECT * FROM conversation WHERE id = ?1").bind(&conv_id).fetch_one(&pool).await.unwrap();
+        let conversation = Conversation::from_row(row).unwrap();
+        assert_eq!((conversation.last_read_at.as_deref(), conversation.evicted_at), (Some("2026-03-05T00:00:00+00:00"), None));
     }
 
     #[tokio::test]

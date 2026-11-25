@@ -1750,7 +1750,11 @@ pub async fn post_sync(
             }
         }
     }
-    
+
+    if let Err(e) = crate::commands_cache::post_cleanup(&service, window.app_handle()).await {
+        log::warn!("Cache cleanup failed: {}", e);
+    }
+
     // Get updated conversations after sync
     let updated_conversations_response = get_conversations(service.clone()).await?;
     
@@ -1897,7 +1901,13 @@ pub async fn put_current_conversation(
         .execute(service.db())
         .await
         .map_err(|e| format!("Failed to set current conversation: {}", e))?;
-    
+    sqlx::query("UPDATE conversation SET last_read_at = ?1, evicted_at = NULL WHERE id = ?2")
+        .bind(Utc::now().to_rfc3339())
+        .bind(&conversation_id)
+        .execute(service.db())
+        .await
+        .map_err(|e| format!("Failed to record the read of the conversation: {}", e))?;
+
     // Load conversation details
     let row = sqlx::query("SELECT * FROM conversation WHERE id = ?1")
         .bind(&conversation_id)
@@ -2622,6 +2632,8 @@ pub async fn post_conversation(
         deleted_at: None,
         person_id: None,
         favourite_position: None,
+        last_read_at: None,
+        evicted_at: None,
         tags: Vec::new(),
         notification_level: "all".to_string(),
         summary: None,
@@ -3583,7 +3595,7 @@ pub async fn put_conversation_read(
         .await
         .map_err(|e| format!("Failed to mark messages read: {}", e))?;
 
-    sqlx::query("UPDATE conversation SET unread_count = 0, updated_at = ?1 WHERE id = ?2")
+    sqlx::query("UPDATE conversation SET unread_count = 0, last_read_at = ?1, updated_at = ?1 WHERE id = ?2")
         .bind(&now)
         .bind(&input.conversation_id)
         .execute(pool)

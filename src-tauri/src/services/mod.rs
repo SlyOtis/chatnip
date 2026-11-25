@@ -13,6 +13,7 @@ pub mod group_service;
 pub mod analytics_service;
 pub mod case_service;
 pub mod link_service;
+pub mod cache_service;
 pub mod action_script;
 pub mod action_service;
 pub mod attachment_service;
