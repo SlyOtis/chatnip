@@ -209,7 +209,7 @@
   {#snippet pane(key)}
   {#if key === 'nav'}
   <nav class="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto px-2 pt-12 pb-4" aria-label={t('common.settings')} style:--icon-cell="1.75rem">
-    <p class="mb-2 px-2 text-[15px] font-semibold tracking-tight text-ink">{t('common.settings')}</p>
+    <p class="mb-2 px-2 text-[1.25rem] font-semibold leading-tight text-ink">{t('common.settings')}</p>
     <label class="mb-2 grid h-8 grid-cols-[var(--icon-cell)_minmax(0,1fr)] items-center rounded-[0.5rem] bg-paper-3 text-ink-3 focus-within:ring-2 focus-within:ring-accent">
       <Icon icon="lucide:search" class="justify-self-center text-[14px]" />
       <input data-testid="settings-search" class="h-full min-w-0 bg-transparent text-[13.5px] text-ink outline-none placeholder:text-ink-3" type="text" placeholder={t('settings.search')} aria-label={t('settings.search')} bind:value={query} onkeydown={(e) => { if (e.key === 'Enter' && hits[0]) open(hits[0].anchor); if (e.key === 'Escape') query = '' }} />
