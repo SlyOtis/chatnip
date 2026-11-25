@@ -43,18 +43,34 @@ check:
     {{cargo}} check --manifest-path src-tauri/Cargo.toml
     pnpm check
 
-lint:
-    pnpm lint
+[private]
+changed since:
+    @{ git diff --name-only {{since}} HEAD; git diff --name-only; git ls-files --others --exclude-standard; } | sort -u | while read -r file; do [ -f "$file" ] && echo "$file"; done; true
 
-test:
-    just test-rust
-    just test-frontend
+lint since="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ -z "{{since}}" ]; then pnpm lint; exit; fi
+    files=$(just changed {{since}} | grep -E '^src/.*\.(js|ts|svelte)$' || true)
+    if [ -z "$files" ]; then echo "lint: no frontend file changed since {{since}}"; exit; fi
+    pnpm exec eslint $files
 
-test-rust:
-    cd src-tauri && {{cargo}} test --bin chatnip --features mock
+test since="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ -z "{{since}}" ]; then just test-rust; just test-frontend; exit; fi
+    files=$(just changed {{since}})
+    specs=$(for file in $(printf '%s\n' "$files" | grep -E '^src/.*\.(ts|svelte)$' || true); do if [ "${file%.test.ts}" != "$file" ]; then echo "$file"; elif [ -f "${file%.*}.test.ts" ]; then echo "${file%.*}.test.ts"; fi; done | sort -u)
+    modules=$(printf '%s\n' "$files" | sed -n -E 's#^src-tauri/src/(.*)\.rs$#\1#p' | sed -E 's#/(mod|main)$##; s#^main$##; s#/#::#g' | grep . | sort -u || true)
+    if [ -z "$specs$modules" ]; then echo "test: no test reaches what changed since {{since}}"; exit; fi
+    for module in $modules; do just test-rust "$module::"; done
+    if [ -n "$specs" ]; then just test-frontend $specs; fi
 
-test-frontend:
-    pnpm exec vitest run
+test-rust *filter:
+    cd src-tauri && {{cargo}} test --bin chatnip --features mock {{filter}}
+
+test-frontend *specs:
+    pnpm exec vitest run {{specs}}
 
 test-e2e *args:
     #!/usr/bin/env bash
