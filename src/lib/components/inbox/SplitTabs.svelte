@@ -52,7 +52,9 @@
     {/if}
   </div>
   <div class="flex shrink-0 items-center gap-0.5 border-l border-line pl-3">
-    <IconButton testid="inbox-new-chat" icon="lucide:messages-square" label={t('chats.new.title')} onclick={() => openNewChat()} />
+    {#if $inboxView !== 'deleted'}
+      <IconButton testid="inbox-new-chat" icon="lucide:messages-square" label={t('chats.new.title')} onclick={() => openNewChat()} />
+    {/if}
     <IconButton testid="inbox-search" icon="lucide:search" label={t('common.search')} keys="⌘K" onclick={() => modalsShow({ query: '' })} />
     <div class="relative" bind:this={filterButton}>
       <IconButton testid="inbox-filter" icon="lucide:ellipsis-vertical" label={t('common.more')} active={menu || $unreadOnlyStore} onclick={() => (menu = !menu)} />
