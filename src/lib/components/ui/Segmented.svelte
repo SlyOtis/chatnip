@@ -22,7 +22,9 @@
   }
 
   let { value = $bindable(), options, size = 'md', label, stretch = false, disabled = false, testid, onchange }: Props = $props()
-  const sizes = { sm: 'h-6 px-2 text-[12.5px]', md: 'h-7 px-2.5 text-[13px]' }
+  const sizes = { sm: 'h-6 px-2', md: 'h-7 px-2.5' }
+  const type = { sm: 'text-[12.5px]', md: 'text-[13px]' }
+  const monoType = { sm: 'text-[11.5px]', md: 'text-[12.5px]' }
   const iconOnly = { sm: 'h-6 w-7', md: 'h-7 w-8' }
   const rows = { sm: '1.75rem', md: '2rem' }
 
@@ -62,7 +64,7 @@
       aria-checked={on}
       aria-label={option.label}
       {disabled}
-      class="inline-flex {stretch ? 'min-w-0 flex-1' : 'shrink-0'} items-center justify-center gap-1 whitespace-nowrap rounded-[0.5rem] font-medium disabled:cursor-default disabled:opacity-40 {compact ? iconOnly[size] : sizes[size]} {on ? 'bg-paper text-ink shadow-[0_1px_2px_rgb(0_0_0/0.08)]' : 'text-ink-3 enabled:hover:text-ink'} {option.mono ? 'font-mono' : ''}"
+      class="inline-flex {stretch ? 'min-w-0 flex-1' : 'shrink-0'} items-center justify-center gap-1 whitespace-nowrap rounded-[0.5rem] font-medium disabled:cursor-default disabled:opacity-40 {compact ? iconOnly[size] : `${sizes[size]} ${option.mono ? `font-mono tabular-nums ${monoType[size]}` : type[size]}`} {on ? 'bg-paper text-ink shadow-[0_1px_2px_rgb(0_0_0/0.08)]' : 'text-ink-3 enabled:hover:text-ink'}"
       onmouseenter={(e) => compact && showTooltip(e.currentTarget, option.label)}
       onclick={() => pick(option)}
     >
