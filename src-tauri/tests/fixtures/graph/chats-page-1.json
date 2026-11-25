@@ -1,5 +1,5 @@
 {
-  "@odata.nextLink": "{{base}}/chats?$top=50&$expand=members&$skiptoken=page2",
+  "@odata.nextLink": "{{base}}/chats?$top=50&$expand=members,lastMessagePreview&$skiptoken=page2",
   "value": [
     {
       "id": "19:abc@thread.v2",
@@ -11,6 +11,25 @@
         { "@odata.type": "#microsoft.graph.aadUserConversationMember", "id": "m-1", "displayName": "Milo Oakes", "userId": "u-me", "email": "milo@northwind.example" },
         { "@odata.type": "#microsoft.graph.aadUserConversationMember", "id": "m-2", "displayName": "Nora Gale", "userId": "u-nora", "email": null, "userIdentity": { "signInName": "nora@northwind.example" } }
       ]
+    },
+    {
+      "id": "19:ines@unq.gbl.spaces",
+      "topic": null,
+      "chatType": "oneOnOne",
+      "lastUpdatedDateTime": "2020-01-01T00:00:00.000Z",
+      "lastMessagePreview": { "id": "1760000000000", "createdDateTime": "2026-10-20T09:30:00.000Z" },
+      "members": [
+        { "@odata.type": "#microsoft.graph.aadUserConversationMember", "id": "m-1", "displayName": "Milo Oakes", "userId": "u-me", "email": "milo@northwind.example" },
+        { "@odata.type": "#microsoft.graph.aadUserConversationMember", "id": "m-3", "displayName": "Ines Vale", "userId": "u-ines", "email": "ines@northwind.example" }
+      ]
+    },
+    {
+      "id": "19:stale@unq.gbl.spaces",
+      "topic": "Stale",
+      "chatType": "oneOnOne",
+      "lastUpdatedDateTime": "2026-10-25T00:00:00.000Z",
+      "lastMessagePreview": { "id": "1500000000000", "createdDateTime": "2020-01-01T00:00:00.000Z" },
+      "members": []
     }
   ]
 }
