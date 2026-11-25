@@ -11,10 +11,11 @@
   import type { CalendarEvent, CalendarView } from '$lib/components/calendar/types'
   import type { EventDraft, EventScope, ProviderCalendar } from '$lib/tauri/types'
   import { dialogOpen, openDialog } from '$lib/dialog'
-  import { Button, IconButton, PageHeader, PaneGrid, Segmented, Select, Switch } from '$lib/components/ui'
+  import { Button, DateRangeField, IconButton, PageHeader, PaneGrid, Segmented, Select, Switch } from '$lib/components/ui'
   import ProviderIcon from '$lib/components/icons/ProviderIcon.svelte'
-  import { calendarSetting, canEdit, connections, eventMs, fetchRange, findGaps, joinable, joinUrl, mergeWindows, navigateDate, rangeLabel, SPAN_MAX, VIEW_LADDER, weekStartIndex, workingHours, type RangeWindow } from '$lib/calendar'
+  import { calendarSetting, canEdit, connections, eventMs, fetchRange, findGaps, joinable, joinUrl, mergeWindows, navigateDate, SPAN_MAX, VIEW_LADDER, weekStartIndex, windowOf, workingHours, type RangeWindow } from '$lib/calendar'
   import { addDays } from '$lib/dates'
+  import type { DateRange } from '$lib/components/ui/DateDropdown.svelte'
   import { formatDate, formatNumber, t } from '$lib/i18n.svelte'
   import { calendarCollapsedKey, layoutSettings, flag, toggleFlag } from '$lib/layoutSettings'
   import { registerShortcut } from '$lib/shortcuts'
@@ -63,7 +64,8 @@
 
   const count = $derived(current_view === 'agenda' ? agendaWeeks : span)
   const gridSpan = $derived(current_view === 'agenda' ? agendaWeeks : span)
-  const headerLabel = $derived(rangeLabel(current_view, selected_date, count, weekStart))
+  const shownWindow = $derived(windowOf(current_view, selected_date, count, weekStart))
+  const shownRange = $derived({ start: shownWindow.start, end: new Date(shownWindow.end.getTime() - 1) })
   const range = $derived(fetchRange(current_view, selected_date, count, weekStart))
   const rangeKey = $derived(`${range.start.getTime()}:${range.end.getTime()}`)
 
@@ -334,6 +336,10 @@
     return event.all_day ? day : `${day} ${formatDate(d, { hour: '2-digit', minute: '2-digit' })}`
   }
 
+  function pickRange(picked: DateRange) {
+    if (picked.start) selected_date = picked.start
+  }
+
   function pickDay(date: Date) {
     selected_date = date
     if (current_view === 'year' || current_view === 'quarter') current_view = 'month'
@@ -373,7 +379,7 @@
       {#snippet right()}
         <IconButton testid="calendar-today" icon="lucide:calendar" label={t('common.today')} size="sm" onclick={() => (selected_date = new Date())} />
         <IconButton testid="calendar-prev" icon="lucide:chevron-left" label={t('common.previous')} size="sm" onclick={() => navigate(-1)} />
-        <span data-testid="calendar-title" class="min-w-0 truncate text-[13px] font-medium text-ink">{headerLabel}</span>
+        <DateRangeField testid="calendar-title" value={shownRange} week_start={weekStart} onchange={pickRange} />
         <IconButton testid="calendar-next" icon="lucide:chevron-right" label={t('common.next')} size="sm" onclick={() => navigate(1)} />
       {/snippet}
     </PageHeader>
