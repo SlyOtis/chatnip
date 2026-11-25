@@ -193,7 +193,7 @@ pub async fn timeline(pool: &Pool<Sqlite>, case: &CaseFile, limit: Option<u32>) 
     let whole: std::collections::HashSet<&str> = case.items.iter().filter_map(|i| i.conversation_id.as_deref()).collect();
     for conversation_id in &whole {
         let loaded = loader
-            .load_conversation_messages(conversation_id, MessageLoadOptions { load_reactions: true, load_assets: true, load_sender_details: true, limit: None, offset: None })
+            .load_conversation_messages(conversation_id, MessageLoadOptions { load_reactions: true, load_sender_details: true, limit: None, offset: None })
             .await?;
         for m in loaded {
             if seen.insert(m.message.id.clone()) {
@@ -209,7 +209,7 @@ pub async fn timeline(pool: &Pool<Sqlite>, case: &CaseFile, limit: Option<u32>) 
             continue;
         }
         let loaded = loader
-            .load_conversation_messages(&conversation, MessageLoadOptions { load_reactions: true, load_assets: true, load_sender_details: true, limit: None, offset: None })
+            .load_conversation_messages(&conversation, MessageLoadOptions { load_reactions: true, load_sender_details: true, limit: None, offset: None })
             .await?;
         for m in loaded.into_iter().filter(|m| m.message.id == message_id) {
             if seen.insert(m.message.id.clone()) {

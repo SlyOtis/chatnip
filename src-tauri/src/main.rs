@@ -217,7 +217,7 @@ pub fn app_builder() -> tauri::Builder<tauri::Wry> {
                         .map(|a| a.content_type)
                         .filter(|kind| !kind.is_empty())
                         .unwrap_or_else(|| "application/octet-stream".to_string());
-                    let found = crate::services::attachment_service::cached_by_id(service.db(), &app_data_dir, &cache, message_id, attachment_id).await;
+                    let found = crate::services::attachment_service::cached_by_id(service.db(), &cache, message_id, attachment_id).await;
                     let response = match found.and_then(|path| std::fs::read(&path).map_err(|e| e.to_string())) {
                         Ok(content) => tauri::http::Response::builder()
                             .status(200)

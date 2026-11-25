@@ -1299,7 +1299,7 @@ impl Conversation {
                                 pool,
                                 user_id.clone(),
                                 provider.id.clone(),
-                                api_member.id.clone(),
+                                &api_member,
                             ).await;
                             
                             if !self.members.iter().any(|m| m.id == user_id) {
@@ -1485,29 +1485,19 @@ pub struct Message {
 
     // Chat/Teams specific fields
     pub conversation_id: Option<String>,
-    pub chat_id: Option<String>,
-    pub team_id: Option<String>,
-    pub channel_id: Option<String>,
-
-    // Metadata
-    pub importance: String,
 
     // Flags
     pub is_read: bool,
-    pub is_draft: bool,
     pub has_attachments: bool,
     pub attachments: Vec<Attachment>,
 
     // Threading
     pub thread_id: Option<String>,
     pub reply_to_id: Option<String>,
-    pub conversation_index: Option<String>,
 
     // Timestamps
     pub created_datetime: String,
     pub last_modified_datetime: String,
-    pub received_datetime: Option<String>,
-    pub sent_datetime: Option<String>,
     pub deleted_datetime: Option<String>,
     pub timestamp: String, // Backwards compatibility
 
@@ -1554,21 +1544,13 @@ impl Message {
             cc_recipients: Vec::new(),
             bcc_recipients: Vec::new(),
             conversation_id: None,
-            chat_id: None,
-            team_id: None,
-            channel_id: None,
-            importance: "normal".to_string(),
             is_read: false,
-            is_draft: false,
             has_attachments: false,
             attachments: Vec::new(),
             thread_id: None,
             reply_to_id: None,
-            conversation_index: None,
             created_datetime: timestamp.clone(),
             last_modified_datetime: timestamp.clone(),
-            received_datetime: None,
-            sent_datetime: None,
             deleted_datetime: None,
             timestamp,
             cached_at: Some(now.clone()),
@@ -2386,9 +2368,7 @@ mod tests {
         assert_eq!(msg.r#type, "chat");
         assert_eq!(msg.content, Some("Hello".to_string()));
         assert_eq!(msg.content_type, "text");
-        assert_eq!(msg.importance, "normal");
         assert!(!msg.is_read);
-        assert!(!msg.is_draft);
         assert!(!msg.has_attachments);
         assert!(msg.recipients.is_empty());
         assert!(msg.attachments.is_empty());

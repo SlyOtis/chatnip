@@ -43,10 +43,7 @@ pub async fn attachments(pool: &Pool<Sqlite>, message_id: &str) -> Result<Vec<At
     Ok(crate::models::Message::parse_attachments(row.try_get::<Option<String>, _>("attachments").ok().flatten().as_deref()))
 }
 
-pub async fn bytes(pool: &Pool<Sqlite>, app_data: &Path, message_id: &str, attachment: &Attachment) -> Result<Vec<u8>, String> {
-    if let Some(bytes) = content_service::asset_bytes(pool, app_data, message_id, &attachment.name).await {
-        return Ok(bytes);
-    }
+pub async fn bytes(pool: &Pool<Sqlite>, message_id: &str, attachment: &Attachment) -> Result<Vec<u8>, String> {
     if let Some(bytes) = from_provider(pool, message_id, attachment).await? {
         return Ok(bytes);
     }
@@ -70,12 +67,12 @@ async fn from_provider(pool: &Pool<Sqlite>, message_id: &str, attachment: &Attac
     client.get_attachment(&auth, &route.conversation_external_id, &external_id, &remote).await
 }
 
-pub async fn cached(pool: &Pool<Sqlite>, app_data: &Path, cache: &Path, message_id: &str, attachment: &Attachment) -> Result<PathBuf, String> {
+pub async fn cached(pool: &Pool<Sqlite>, cache: &Path, message_id: &str, attachment: &Attachment) -> Result<PathBuf, String> {
     let path = cache_path(cache, message_id, attachment);
     if path.is_file() {
         return Ok(path);
     }
-    let data = bytes(pool, app_data, message_id, attachment).await?;
+    let data = bytes(pool, message_id, attachment).await?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("Could not make the cache folder: {}", e))?;
     }
@@ -83,9 +80,9 @@ pub async fn cached(pool: &Pool<Sqlite>, app_data: &Path, cache: &Path, message_
     Ok(path)
 }
 
-pub async fn cached_by_id(pool: &Pool<Sqlite>, app_data: &Path, cache: &Path, message_id: &str, attachment_id: &str) -> Result<PathBuf, String> {
+pub async fn cached_by_id(pool: &Pool<Sqlite>, cache: &Path, message_id: &str, attachment_id: &str) -> Result<PathBuf, String> {
     let attachment = attachments(pool, message_id).await?.into_iter().find(|a| a.id == attachment_id).ok_or_else(|| format!("The message has no attachment {}", attachment_id))?;
-    cached(pool, app_data, cache, message_id, &attachment).await
+    cached(pool, cache, message_id, &attachment).await
 }
 
 #[cfg(test)]
@@ -112,7 +109,7 @@ mod tests {
         let attachments = serde_json::json!([{ "id": "a1", "name": "kvittering.txt", "content_type": "text/plain", "size": 5, "is_inline": false, "content_id": null, "url": "data:text/plain;base64,aGVpIQ==" }]);
         sqlx::query("UPDATE message SET attachments = ?1, has_attachments = 1 WHERE id = ?2").bind(attachments.to_string()).bind(&message).execute(&pool).await.unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let path = cached_by_id(&pool, dir.path(), dir.path(), &message, "a1").await.unwrap();
+        let path = cached_by_id(&pool, dir.path(), &message, "a1").await.unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "hei!");
         assert!(inside_cache(dir.path(), &path));
         assert!(!inside_cache(dir.path(), dir.path()));

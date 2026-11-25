@@ -429,7 +429,7 @@ impl Provider {
                 Ok(people) => {
                     for person in people.iter().filter(|p| !p.id.is_empty()) {
                         let user_id = crate::models::user::User::upsert_from_response(pool, person).await?;
-                        let _ = crate::models::user::ProviderUser::create_or_update(pool, user_id, self.id.clone(), person.id.clone()).await;
+                        let _ = crate::models::user::ProviderUser::create_or_update(pool, user_id, self.id.clone(), person).await;
                     }
                     self.clone().put_cursors(pool, &HashMap::from([(CURSOR_DIRECTORY.to_string(), Utc::now().to_rfc3339())])).await?;
                 }
@@ -591,6 +591,18 @@ impl Provider {
                 }
             };
             
+            if !conversation.metadata.is_empty() {
+                sqlx::query(
+                    "UPDATE conversation SET metadata = json_patch(?1, CASE WHEN json_valid(metadata) THEN metadata ELSE '{}' END)
+                     WHERE id = ?2 AND metadata IS NOT json_patch(?1, CASE WHEN json_valid(metadata) THEN metadata ELSE '{}' END)"
+                )
+                .bind(serde_json::to_string(&conversation.metadata).unwrap_or_else(|_| "{}".to_string()))
+                .bind(&conversation_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| format!("Failed to keep the conversation metadata: {}", e))?;
+            }
+
             // Store members to process after transaction
             member_tasks.push((conversation_id.clone(), conversation.members.clone()));
             
@@ -643,7 +655,7 @@ impl Provider {
                     pool,
                     user_id.clone(),
                     self.id.clone(),
-                    member.id.clone(),
+                    &member,
                 ).await;
                 sqlx::query("INSERT OR IGNORE INTO conversation_member (id, conversation_id, user_id, role, added_at) VALUES (?1, ?2, ?3, 'member', ?4)")
                     .bind(Uuid::new_v4().to_string())
@@ -790,7 +802,6 @@ impl Provider {
         let message_service = MessageService::new(pool.clone());
         let load_options = MessageLoadOptions {
             load_reactions: true,
-            load_assets: true,
             load_sender_details: true,
             limit: Some(50),
             offset: None,
@@ -1278,7 +1289,7 @@ async fn save_messages_to_db(
                 pool,
                 user_id.clone(),
                 provider_id.to_string(),
-                message.sender.id.clone(), // This is the external provider ID
+                &message.sender,
             ).await;
             
             let recipients = |people: &Vec<crate::providers::traits::ResponseUser>| -> String {
@@ -1632,6 +1643,7 @@ mod tests {
         asked: std::sync::Mutex<Vec<String>>,
         listed: Vec<(String, DateTime<Utc>)>,
         listing_since: std::sync::Mutex<Option<DateTime<Utc>>>,
+        conversation_metadata: HashMap<String, serde_json::Value>,
     }
 
     #[async_trait::async_trait]
@@ -1660,9 +1672,9 @@ mod tests {
                 return Ok(Vec::new());
             }
             if !self.listed.is_empty() {
-                return Ok(self.listed.iter().map(|(id, at)| crate::providers::traits::ResponseConversation { external_id: id.clone(), name: id.clone(), conversation_type: ConversationType::Channel, members: Vec::new(), last_activity: *at, metadata: HashMap::new() }).collect());
+                return Ok(self.listed.iter().map(|(id, at)| crate::providers::traits::ResponseConversation { external_id: id.clone(), name: id.clone(), conversation_type: ConversationType::Channel, members: Vec::new(), last_activity: *at, metadata: self.conversation_metadata.clone() }).collect());
             }
-            Ok(vec![crate::providers::traits::ResponseConversation { external_id: "C1".into(), name: "dev".into(), conversation_type: ConversationType::Channel, members: Vec::new(), last_activity: Utc::now(), metadata: HashMap::new() }])
+            Ok(vec![crate::providers::traits::ResponseConversation { external_id: "C1".into(), name: "dev".into(), conversation_type: ConversationType::Channel, members: Vec::new(), last_activity: Utc::now(), metadata: self.conversation_metadata.clone() }])
         }
         async fn sync_messages(&self, _: &ProviderAuth, external_id: &str, _: Option<DateTime<Utc>>, _: Option<u32>) -> Result<Vec<ResponseMessage>, String> {
             self.fetched.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -1700,7 +1712,7 @@ mod tests {
         let pool = test_pool().await;
         let profile_id = test_profile(&pool).await;
         let provider_id = test_provider(&pool, &profile_id, "mock").await;
-        let fake = Arc::new(Fake { provider: Provider::load_from_db(&pool, &provider_id).await.unwrap(), round: std::sync::Mutex::new(0), complete: false, fetched: std::sync::atomic::AtomicU32::new(0), none: false, asked: std::sync::Mutex::new(Vec::new()), listed: Vec::new(), listing_since: std::sync::Mutex::new(None) });
+        let fake = Arc::new(Fake { provider: Provider::load_from_db(&pool, &provider_id).await.unwrap(), round: std::sync::Mutex::new(0), complete: false, fetched: std::sync::atomic::AtomicU32::new(0), none: false, asked: std::sync::Mutex::new(Vec::new()), listed: Vec::new(), listing_since: std::sync::Mutex::new(None), conversation_metadata: HashMap::new() });
         Provider::load_from_db(&pool, &provider_id).await.unwrap().ingest(&pool, None, fake.clone()).await.unwrap();
         let (content, metadata, is_read): (String, String, bool) = sqlx::query_as("SELECT content, metadata, is_read FROM message WHERE provider_id = ?1 AND external_id = 'm1'").bind(&provider_id).fetch_one(&pool).await.unwrap();
         assert_eq!(content, "Ny release :tada:");
@@ -1725,6 +1737,79 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_directory_sync_leaves_the_provider_user_with_name_and_email() {
+        let pool = test_pool().await;
+        let profile_id = test_profile(&pool).await;
+        let provider_id = test_provider(&pool, &profile_id, "mock").await;
+        let fake = Arc::new(Fake { provider: Provider::load_from_db(&pool, &provider_id).await.unwrap(), round: std::sync::Mutex::new(0), complete: false, fetched: std::sync::atomic::AtomicU32::new(0), none: false, asked: std::sync::Mutex::new(Vec::new()), listed: Vec::new(), listing_since: std::sync::Mutex::new(None), conversation_metadata: HashMap::new() });
+        Provider::load_from_db(&pool, &provider_id).await.unwrap().ingest(&pool, None, fake).await.unwrap();
+        let (display_name, email, avatar_url): (Option<String>, Option<String>, Option<String>) = sqlx::query_as("SELECT display_name, email, avatar_url FROM provider_user WHERE provider_id = ?1 AND external_id = 'U0OLA'").bind(&provider_id).fetch_one(&pool).await.unwrap();
+        assert_eq!(display_name.as_deref(), Some("Ola"));
+        assert_eq!(email.as_deref(), Some("ola@northwind.example"));
+        assert_eq!(avatar_url.as_deref(), Some("https://avatars.slack-edge.com/ola.png"));
+    }
+
+    async fn ingest_with_conversation_metadata(pool: &Pool<Sqlite>, provider_id: &str, metadata: serde_json::Value) {
+        let fake = Arc::new(Fake { provider: Provider::load_from_db(pool, provider_id).await.unwrap(), round: std::sync::Mutex::new(0), complete: true, fetched: std::sync::atomic::AtomicU32::new(0), none: false, asked: std::sync::Mutex::new(Vec::new()), listed: Vec::new(), listing_since: std::sync::Mutex::new(None), conversation_metadata: metadata.as_object().unwrap().clone().into_iter().collect() });
+        Provider::load_from_db(pool, provider_id).await.unwrap().ingest(pool, None, fake).await.unwrap();
+    }
+
+    async fn linked_conversation(pool: &Pool<Sqlite>, provider_id: &str, stored: Option<&str>) -> String {
+        let conversation_id = test_conversation(pool, "dev", "channel").await;
+        sqlx::query("UPDATE conversation SET metadata = ?1 WHERE id = ?2").bind(stored).bind(&conversation_id).execute(pool).await.unwrap();
+        sqlx::query("INSERT INTO conversation_provider (id, conversation_id, provider_id, external_id, is_primary, created_at, updated_at) VALUES ('cp1', ?1, ?2, 'C1', 1, ?3, ?3)")
+            .bind(&conversation_id).bind(provider_id).bind(Utc::now().to_rfc3339())
+            .execute(pool).await.unwrap();
+        conversation_id
+    }
+
+    #[tokio::test]
+    async fn a_synced_conversation_without_metadata_gets_what_the_provider_knows_about_it() {
+        let pool = test_pool().await;
+        let profile_id = test_profile(&pool).await;
+        let provider_id = test_provider(&pool, &profile_id, "mock").await;
+        let conversation_id = linked_conversation(&pool, &provider_id, None).await;
+        ingest_with_conversation_metadata(&pool, &provider_id, serde_json::json!({ "web_url": "https://x.example/c1", "topic": "Dev" })).await;
+        let metadata: String = sqlx::query_scalar("SELECT metadata FROM conversation WHERE id = ?1").bind(&conversation_id).fetch_one(&pool).await.unwrap();
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&metadata).unwrap(), serde_json::json!({ "web_url": "https://x.example/c1", "topic": "Dev" }));
+    }
+
+    #[tokio::test]
+    async fn a_sync_keeps_what_the_user_wrote_on_the_conversation_and_adds_the_rest() {
+        let pool = test_pool().await;
+        let profile_id = test_profile(&pool).await;
+        let provider_id = test_provider(&pool, &profile_id, "mock").await;
+        let conversation_id = linked_conversation(&pool, &provider_id, Some(r#"{"topic":"mine","purpose":"p"}"#)).await;
+        ingest_with_conversation_metadata(&pool, &provider_id, serde_json::json!({ "topic": "theirs", "web_url": "u" })).await;
+        let metadata: String = sqlx::query_scalar("SELECT metadata FROM conversation WHERE id = ?1").bind(&conversation_id).fetch_one(&pool).await.unwrap();
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&metadata).unwrap(), serde_json::json!({ "topic": "mine", "purpose": "p", "web_url": "u" }));
+    }
+
+    #[tokio::test]
+    async fn a_second_sync_of_the_same_conversation_leaves_it_untouched() {
+        let pool = test_pool().await;
+        let profile_id = test_profile(&pool).await;
+        let provider_id = test_provider(&pool, &profile_id, "mock").await;
+        let conversation_id = linked_conversation(&pool, &provider_id, Some(r#"{"topic":"mine"}"#)).await;
+        let provider_metadata = serde_json::json!({ "topic": "theirs", "web_url": "u" });
+        ingest_with_conversation_metadata(&pool, &provider_id, provider_metadata.clone()).await;
+        sqlx::query("UPDATE conversation SET updated_at = '2020-01-01T00:00:00+00:00' WHERE id = ?1").bind(&conversation_id).execute(&pool).await.unwrap();
+        ingest_with_conversation_metadata(&pool, &provider_id, provider_metadata).await;
+        let updated_at: String = sqlx::query_scalar("SELECT updated_at FROM conversation WHERE id = ?1").bind(&conversation_id).fetch_one(&pool).await.unwrap();
+        assert_eq!(updated_at, "2020-01-01T00:00:00+00:00");
+    }
+
+    #[tokio::test]
+    async fn a_conversation_first_seen_in_a_sync_carries_the_provider_metadata() {
+        let pool = test_pool().await;
+        let profile_id = test_profile(&pool).await;
+        let provider_id = test_provider(&pool, &profile_id, "mock").await;
+        ingest_with_conversation_metadata(&pool, &provider_id, serde_json::json!({ "web_url": "u", "topic": "Dev" })).await;
+        let metadata: String = sqlx::query_scalar("SELECT c.metadata FROM conversation c JOIN conversation_provider cp ON cp.conversation_id = c.id WHERE cp.provider_id = ?1 AND cp.external_id = 'C1'").bind(&provider_id).fetch_one(&pool).await.unwrap();
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&metadata).unwrap(), serde_json::json!({ "web_url": "u", "topic": "Dev" }));
+    }
+
+    #[tokio::test]
     async fn a_conversation_without_messages_is_fetched_again_whatever_the_delta_says() {
         let pool = test_pool().await;
         let profile_id = test_profile(&pool).await;
@@ -1735,7 +1820,7 @@ mod tests {
             .execute(&pool).await.unwrap();
         let mut provider = Provider::load_from_db(&pool, &provider_id).await.unwrap();
         provider.put_cursors(&pool, &HashMap::from([(CURSOR_FULL.to_string(), Utc::now().to_rfc3339())])).await.unwrap();
-        let fake = Arc::new(Fake { provider: Provider::load_from_db(&pool, &provider_id).await.unwrap(), round: std::sync::Mutex::new(0), complete: true, fetched: std::sync::atomic::AtomicU32::new(0), none: false, asked: std::sync::Mutex::new(Vec::new()), listed: Vec::new(), listing_since: std::sync::Mutex::new(None) });
+        let fake = Arc::new(Fake { provider: Provider::load_from_db(&pool, &provider_id).await.unwrap(), round: std::sync::Mutex::new(0), complete: true, fetched: std::sync::atomic::AtomicU32::new(0), none: false, asked: std::sync::Mutex::new(Vec::new()), listed: Vec::new(), listing_since: std::sync::Mutex::new(None), conversation_metadata: HashMap::new() });
         let count = || sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM message WHERE conversation_id = ?1").bind(&conversation_id);
         assert_eq!(count().fetch_one(&pool).await.unwrap(), 0);
         Provider::load_from_db(&pool, &provider_id).await.unwrap().ingest(&pool, None, fake.clone()).await.unwrap();
@@ -1756,7 +1841,7 @@ mod tests {
             .execute(&pool).await.unwrap();
         let mut provider = Provider::load_from_db(&pool, &provider_id).await.unwrap();
         provider.put_cursors(&pool, &HashMap::from([(CURSOR_FULL.to_string(), Utc::now().to_rfc3339())])).await.unwrap();
-        let fake = Arc::new(Fake { provider: Provider::load_from_db(&pool, &provider_id).await.unwrap(), round: std::sync::Mutex::new(0), complete: true, fetched: std::sync::atomic::AtomicU32::new(0), none: true, asked: std::sync::Mutex::new(Vec::new()), listed: Vec::new(), listing_since: std::sync::Mutex::new(None) });
+        let fake = Arc::new(Fake { provider: Provider::load_from_db(&pool, &provider_id).await.unwrap(), round: std::sync::Mutex::new(0), complete: true, fetched: std::sync::atomic::AtomicU32::new(0), none: true, asked: std::sync::Mutex::new(Vec::new()), listed: Vec::new(), listing_since: std::sync::Mutex::new(None), conversation_metadata: HashMap::new() });
         Provider::load_from_db(&pool, &provider_id).await.unwrap().ingest(&pool, None, fake.clone()).await.unwrap();
         assert_eq!(fake.fetched.load(std::sync::atomic::Ordering::SeqCst), 1);
         let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM message WHERE conversation_id = ?1").bind(&conversation_id).fetch_one(&pool).await.unwrap();
@@ -1779,7 +1864,7 @@ mod tests {
         }
         let mut provider = Provider::load_from_db(&pool, &provider_id).await.unwrap();
         provider.put_cursors(&pool, &HashMap::from([(CURSOR_FULL.to_string(), Utc::now().to_rfc3339())])).await.unwrap();
-        let fake = Arc::new(Fake { provider: Provider::load_from_db(&pool, &provider_id).await.unwrap(), round: std::sync::Mutex::new(0), complete: true, fetched: std::sync::atomic::AtomicU32::new(0), none: true, asked: std::sync::Mutex::new(Vec::new()), listed: Vec::new(), listing_since: std::sync::Mutex::new(None) });
+        let fake = Arc::new(Fake { provider: Provider::load_from_db(&pool, &provider_id).await.unwrap(), round: std::sync::Mutex::new(0), complete: true, fetched: std::sync::atomic::AtomicU32::new(0), none: true, asked: std::sync::Mutex::new(Vec::new()), listed: Vec::new(), listing_since: std::sync::Mutex::new(None), conversation_metadata: HashMap::new() });
         Provider::load_from_db(&pool, &provider_id).await.unwrap().ingest(&pool, None, fake.clone()).await.unwrap();
         assert_eq!(fake.fetched.load(std::sync::atomic::Ordering::SeqCst), 50);
         let mut asked = fake.asked.lock().unwrap().clone();
@@ -1791,7 +1876,7 @@ mod tests {
     }
 
     async fn listing_fake(pool: &Pool<Sqlite>, provider_id: &str, listed: Vec<(&str, DateTime<Utc>)>) -> Arc<Fake> {
-        Arc::new(Fake { provider: Provider::load_from_db(pool, provider_id).await.unwrap(), round: std::sync::Mutex::new(0), complete: true, fetched: std::sync::atomic::AtomicU32::new(0), none: false, asked: std::sync::Mutex::new(Vec::new()), listed: listed.into_iter().map(|(id, at)| (id.to_string(), at)).collect(), listing_since: std::sync::Mutex::new(None) })
+        Arc::new(Fake { provider: Provider::load_from_db(pool, provider_id).await.unwrap(), round: std::sync::Mutex::new(0), complete: true, fetched: std::sync::atomic::AtomicU32::new(0), none: false, asked: std::sync::Mutex::new(Vec::new()), listed: listed.into_iter().map(|(id, at)| (id.to_string(), at)).collect(), listing_since: std::sync::Mutex::new(None), conversation_metadata: HashMap::new() })
     }
 
     async fn store_conversation_with_message(pool: &Pool<Sqlite>, provider_id: &str, external_id: &str) {
@@ -1861,7 +1946,7 @@ mod tests {
         sqlx::query("UPDATE conversation SET evicted_at = ?1 WHERE id = ?2").bind(Utc::now().to_rfc3339()).bind(&conversation_id).execute(&pool).await.unwrap();
         let mut provider = Provider::load_from_db(&pool, &provider_id).await.unwrap();
         provider.put_cursors(&pool, &HashMap::from([(CURSOR_FULL.to_string(), Utc::now().to_rfc3339())])).await.unwrap();
-        let fake = Arc::new(Fake { provider: Provider::load_from_db(&pool, &provider_id).await.unwrap(), round: std::sync::Mutex::new(0), complete: true, fetched: std::sync::atomic::AtomicU32::new(0), none: true, asked: std::sync::Mutex::new(Vec::new()), listed: Vec::new(), listing_since: std::sync::Mutex::new(None) });
+        let fake = Arc::new(Fake { provider: Provider::load_from_db(&pool, &provider_id).await.unwrap(), round: std::sync::Mutex::new(0), complete: true, fetched: std::sync::atomic::AtomicU32::new(0), none: true, asked: std::sync::Mutex::new(Vec::new()), listed: Vec::new(), listing_since: std::sync::Mutex::new(None), conversation_metadata: HashMap::new() });
         Provider::load_from_db(&pool, &provider_id).await.unwrap().ingest(&pool, None, fake.clone()).await.unwrap();
         assert_eq!(fake.fetched.load(std::sync::atomic::Ordering::SeqCst), 0);
         let count = || sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM message WHERE conversation_id = ?1").bind(&conversation_id);

@@ -56,7 +56,7 @@ pub async fn get_conversation_messages(service: State<'_, ChatnipService>, conve
     let mut messages: Vec<Message> = Vec::new();
     for conversation_id in &conversation_ids {
         let loaded = loader
-            .load_conversation_messages(conversation_id, MessageLoadOptions { load_reactions: true, load_assets: true, load_sender_details: true, limit: None, offset: None })
+            .load_conversation_messages(conversation_id, MessageLoadOptions { load_reactions: true, load_sender_details: true, limit: None, offset: None })
             .await?;
         messages.extend(loaded.into_iter().map(|m| m.message));
     }

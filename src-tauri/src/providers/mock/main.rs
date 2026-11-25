@@ -2078,14 +2078,14 @@ mod tests {
         let files = crate::services::attachment_service::attachments(&pool, &id).await.unwrap();
         assert_eq!(files.len(), 1);
         let dir = std::env::temp_dir().join(format!("chatnip-mock-files-{}", uuid::Uuid::new_v4()));
-        let path = crate::services::attachment_service::cached(&pool, &dir, &dir.join("cache"), &id, &files[0]).await.unwrap();
+        let path = crate::services::attachment_service::cached(&pool, &dir.join("cache"), &id, &files[0]).await.unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
         let seeded: Vec<(String, String)> = sqlx::query_as("SELECT id, attachments FROM message WHERE provider_id = ?1 AND has_attachments = 1").bind(&provider.id).fetch_all(&pool).await.unwrap();
         assert!(!seeded.is_empty());
         for (id, raw) in seeded {
             for file in crate::models::Message::parse_attachments(Some(&raw)) {
                 assert!(file.url.as_deref().is_some_and(|u| u.starts_with("data:")), "{} would reach the network", file.name);
-                assert!(crate::services::attachment_service::cached(&pool, &dir, &dir.join("cache"), &id, &file).await.is_ok(), "{}", file.name);
+                assert!(crate::services::attachment_service::cached(&pool, &dir.join("cache"), &id, &file).await.is_ok(), "{}", file.name);
             }
         }
         let _ = std::fs::remove_dir_all(&dir);

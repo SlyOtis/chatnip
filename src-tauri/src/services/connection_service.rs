@@ -324,7 +324,7 @@ pub async fn complete_auth(app: &AppHandle, pool: &Pool<Sqlite>, provider_type: 
 
     if let Some(user) = &identity.user {
         let user_id = User::upsert_from_response(pool, user).await?;
-        ProviderUser::create_or_update(pool, user_id.clone(), provider_id.clone(), user.id.clone()).await?;
+        ProviderUser::create_or_update(pool, user_id.clone(), provider_id.clone(), user).await?;
         sqlx::query("UPDATE provider SET user_external_id = ?1 WHERE id = ?2")
             .bind(&user.id)
             .bind(&provider_id)
@@ -521,7 +521,6 @@ pub async fn delete_provider(app: &AppHandle, pool: &Pool<Sqlite>, provider_id: 
     for (what, statement) in [
         ("attachments", format!("DELETE FROM assets WHERE message_id IN (SELECT id FROM message WHERE provider_id = ?1 OR conversation_id IN ({owned}))")),
         ("messages", format!("DELETE FROM message WHERE provider_id = ?1 OR conversation_id IN ({owned})")),
-        ("meetings", format!("DELETE FROM meeting WHERE provider_id = ?1 OR conversation_id IN ({owned})")),
         ("conversations", format!("DELETE FROM conversation WHERE id IN ({owned})")),
     ] {
         sqlx::query(&statement)
@@ -530,7 +529,7 @@ pub async fn delete_provider(app: &AppHandle, pool: &Pool<Sqlite>, provider_id: 
             .await
             .map_err(|e| format!("Failed to remove {}: {}", what, e))?;
     }
-    for table in ["conversation_provider", "provider_user", "provider_theme", "event", "calendar", "calendar_event", "assets", "workspace_emoji"] {
+    for table in ["conversation_provider", "provider_user", "provider_theme", "event", "calendar", "assets", "workspace_emoji"] {
         sqlx::query(&format!("DELETE FROM {} WHERE provider_id = ?1", table))
             .bind(provider_id)
             .execute(&mut *tx)

@@ -514,19 +514,6 @@ pub fn media_candidates(attachments: &[crate::models::Attachment], content: &str
     out
 }
 
-pub async fn asset_bytes(pool: &Pool<Sqlite>, app_data: &Path, message_id: &str, name: &str) -> Option<Vec<u8>> {
-    let path: Option<String> = sqlx::query_scalar("SELECT path FROM assets WHERE message_id = ?1 AND name = ?2 AND path IS NOT NULL LIMIT 1")
-        .bind(message_id)
-        .bind(name)
-        .fetch_optional(pool)
-        .await
-        .ok()
-        .flatten();
-    let path = path?;
-    let full = if Path::new(&path).is_absolute() { std::path::PathBuf::from(&path) } else { app_data.join(&path) };
-    std::fs::read(full).ok()
-}
-
 pub async fn save_from_message(pool: &Pool<Sqlite>, app_data: &Path, profile_id: &str, message_id: &str, index: Option<usize>) -> Result<ContentItem, String> {
     let row = sqlx::query("SELECT m.content, m.attachments, m.conversation_id, m.provider_id, m.sender_name, c.person_id FROM message m JOIN provider p ON p.id = m.provider_id LEFT JOIN conversation c ON c.id = m.conversation_id WHERE m.id = ?1 AND p.profile_id = ?2")
         .bind(message_id)
@@ -540,11 +527,8 @@ pub async fn save_from_message(pool: &Pool<Sqlite>, app_data: &Path, profile_id:
     let candidates = media_candidates(&attachments, &content);
     let candidate = candidates.get(index.unwrap_or(0)).cloned().ok_or_else(|| "The message has no image, GIF or video to save".to_string())?;
     let bytes = match attachments.iter().find(|a| a.url.as_deref() == Some(candidate.url.as_str())) {
-        Some(attachment) => crate::services::attachment_service::bytes(pool, app_data, message_id, attachment).await?,
-        None => match asset_bytes(pool, app_data, message_id, &candidate.name).await {
-            Some(bytes) => bytes,
-            None => fetch_bytes(&PostContentInput { source_url: Some(candidate.url.clone()), data: candidate.url.starts_with("data:").then(|| candidate.url.clone()), mime_type: candidate.mime_type.clone(), ..PostContentInput::default() }).await?,
-        },
+        Some(attachment) => crate::services::attachment_service::bytes(pool, message_id, attachment).await?,
+        None => fetch_bytes(&PostContentInput { source_url: Some(candidate.url.clone()), data: candidate.url.starts_with("data:").then(|| candidate.url.clone()), mime_type: candidate.mime_type.clone(), ..PostContentInput::default() }).await?,
     };
     let sender: Option<String> = row.get("sender_name");
     let name = std::path::Path::new(&candidate.name).file_stem().and_then(|s| s.to_str()).filter(|s| !s.is_empty()).map(String::from).unwrap_or_else(|| sender.clone().map(|s| format!("From {}", s)).unwrap_or_else(|| "Saved".to_string()));

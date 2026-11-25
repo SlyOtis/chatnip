@@ -1004,7 +1004,7 @@ impl Chat {
             let name: String = row.get("name");
             let kind: String = row.get("type");
             let loaded = loader
-                .load_conversation_messages(conversation_id, MessageLoadOptions { load_reactions: true, load_assets: true, load_sender_details: true, limit: None, offset: None })
+                .load_conversation_messages(conversation_id, MessageLoadOptions { load_reactions: true, load_sender_details: true, limit: None, offset: None })
                 .await?;
             items.extend(loaded.into_iter().map(|m| ChatItem {
                 reactions: m.reactions.len(),
