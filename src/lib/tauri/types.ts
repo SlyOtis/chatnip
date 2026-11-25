@@ -53,6 +53,7 @@ export interface Conversation {
   namespace: string | null;
   metadata: string | null;
   unread_count: number;
+  message_count: number;
   members: User[];
   is_current: boolean;
   summary: string | null;

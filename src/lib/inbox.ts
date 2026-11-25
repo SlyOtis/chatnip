@@ -170,6 +170,10 @@ export function itemUnread(item: InboxItem): number {
   return itemConversations(item).reduce((sum, c) => sum + c.unread_count, 0)
 }
 
+export function messageCount(conversations: Conversation[]): number {
+  return conversations.reduce((sum, c) => sum + c.message_count, 0)
+}
+
 export function itemName(item: InboxItem): string {
   if (item.kind === 'person') return item.person.display_name
   if (item.kind === 'merged') return item.name
