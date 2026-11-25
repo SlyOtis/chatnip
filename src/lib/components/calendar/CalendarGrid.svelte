@@ -6,6 +6,8 @@
   import CalendarEventItem from './CalendarEvent.svelte'
   import { formatDate, t } from '$lib/i18n.svelte'
   import { IconButton } from '$lib/components/ui'
+  import { elementSize } from '$lib/window'
+  import { fromAction } from 'svelte/attachments'
 
   interface Props {
     events: CalendarEventType[]
@@ -888,15 +890,6 @@
   })
 
   $effect(() => {
-    const cell = firstCell
-    if (!cell) return
-    const observer = new ResizeObserver(() => measureFit())
-    observer.observe(cell)
-    measureFit()
-    return () => observer.disconnect()
-  })
-
-  $effect(() => {
     const node = sentinel
     const root = scroller
     if (!node || view !== 'agenda') return
@@ -1004,6 +997,7 @@
                 tabindex="0"
                 class="month-cell {inMonth ? '' : 'is-other-month'} {sameDay(day, now) ? 'is-today' : ''} {inMonthDrag(day) ? 'is-create-target' : ''} {grab && !monthDrag ? 'is-copy-grab' : ''} {monthDrag?.mode === 'copy' && monthDrag.from === day.getTime() ? 'is-copy-source' : ''} {monthDrag && monthDrag.mode !== 'create' && monthDrag.to === day.getTime() && monthDrag.to !== monthDrag.from ? 'is-copy-target' : ''}"
                 bind:this={() => null, (el) => { if (w === 0 && d === 0) firstCell = el }}
+                {@attach w === 0 && d === 0 ? fromAction(elementSize, () => () => measureFit()) : undefined}
                 onclick={(e) => createOn(day, e)}
                 onpointerdown={(e) => pressMonthCell(day, e)}
                 onpointerenter={() => enterMonthCell(day)}

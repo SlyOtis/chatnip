@@ -166,19 +166,26 @@ pub fn merge_groups(events: &[Event]) -> Vec<Vec<usize>> {
         }
         r
     }
-    fn join(parent: &mut Vec<usize>, i: usize, j: usize) {
+    fn join(parent: &mut Vec<usize>, held: &mut Vec<std::collections::HashSet<String>>, i: usize, j: usize) {
         let (a, b) = (root(parent, i), root(parent, j));
         if a != b {
             parent[a] = b;
+            let moved = std::mem::take(&mut held[a]);
+            held[b].extend(moved);
         }
     }
+    fn shares_calendar(parent: &mut Vec<usize>, held: &[std::collections::HashSet<String>], i: usize, j: usize) -> bool {
+        let (a, b) = (root(parent, i), root(parent, j));
+        a != b && held[a].intersection(&held[b]).next().is_some()
+    }
+    let mut held: Vec<std::collections::HashSet<String>> = events.iter().map(|e| e.calendar_id.iter().cloned().collect()).collect();
     let mut by_link: HashMap<&str, usize> = HashMap::new();
     let mut by_uid: HashMap<&str, Vec<usize>> = HashMap::new();
     let mut by_title: HashMap<(String, bool), Vec<usize>> = HashMap::new();
     for (i, event) in events.iter().enumerate() {
         if let Some(link) = event.link_id.as_deref() {
             match by_link.get(link) {
-                Some(&j) => join(&mut parent, i, j),
+                Some(&j) => join(&mut parent, &mut held, i, j),
                 None => {
                     by_link.insert(link, i);
                 }
@@ -195,8 +202,8 @@ pub fn merge_groups(events: &[Event]) -> Vec<Vec<usize>> {
     for members in by_uid.values() {
         for (n, &i) in members.iter().enumerate() {
             for &j in &members[n + 1..] {
-                if same_meeting(&events[i], &events[j]) {
-                    join(&mut parent, i, j);
+                if same_meeting(&events[i], &events[j]) && !shares_calendar(&mut parent, &held, i, j) {
+                    join(&mut parent, &mut held, i, j);
                 }
             }
         }
@@ -210,8 +217,8 @@ pub fn merge_groups(events: &[Event]) -> Vec<Vec<usize>> {
                 if start_of(j) > limit {
                     break;
                 }
-                if same_meeting(&events[i], &events[j]) {
-                    join(&mut parent, i, j);
+                if same_meeting(&events[i], &events[j]) && !shares_calendar(&mut parent, &held, i, j) {
+                    join(&mut parent, &mut held, i, j);
                 }
             }
         }
