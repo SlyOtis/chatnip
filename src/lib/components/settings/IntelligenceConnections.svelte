@@ -6,7 +6,7 @@
   import { listen } from '@tauri-apps/api/event'
   import { openUrl } from '@tauri-apps/plugin-opener'
   import { api } from '$lib/tauri'
-  import { SECRET_MARKER, type AiSetup, type IntelligenceConnection, type IntelligenceKind, type PullProgress } from '$lib/tauri/types'
+  import { type AiSetup, type IntelligenceConnection, type IntelligenceKind, type PullProgress } from '$lib/tauri/types'
   import { CLAUDE_ALIASES, claudeConnectionInput, formatBytes, kindIcon, kindLabel, kinds, localConnection, missingModel, ollamaConnectionInput, ollamaStep, pullPercent } from '$lib/intelligence'
   import { Button, Field, IconButton, MenuItem } from '$lib/components/ui'
   import { openDialog } from '$lib/dialog'
@@ -281,8 +281,9 @@
             {setup.claude.signed_in && setup.claude.account ? t('settings.ai.signedIn', { account: `${setup.claude.account}${setup.claude.plan ? ` · ${setup.claude.plan}` : ''}` }) : t('settings.ai.notSignedIn')}
           </p>
           {#if claude}
+            {@const claudeModel = setup.claude_model || setup.claude.model}
             <ul id={claude.is_default ? 'ai.default-model' : undefined} data-testid="claude-model" class="flex flex-col gap-0.5" role="listbox" aria-label={t('settings.models.model')}>
-              {#each ['', ...modelOptions(claude).filter((option) => option !== (setup.claude_model || setup.claude.model))] as model (model)}
+              {#each ['', ...modelOptions(claude).filter((option) => option !== claudeModel)] as model (model)}
                 {@const chosen = (claude.config.model ?? '') === model}
                 <li>
                   <button type="button" role="option" aria-selected={chosen} data-value={model} class="flex h-8 w-full items-center gap-2 rounded-[0.5rem] px-2 text-left {chosen ? 'bg-accent-soft text-ink' : 'text-ink-2 hover:bg-paper-3 hover:text-ink'}" onclick={() => chooseModel(claude, model)}>
