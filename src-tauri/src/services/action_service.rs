@@ -5051,7 +5051,7 @@ mod tests {
         for item in &picker {
             assert!(keys.insert(item.key.clone()), "{} twice", item.key);
             assert!(Action::is_builtin_key(Some(&item.key)), "{}", item.key);
-            assert!(!item.label.trim().is_empty() && item.icon.starts_with("lucide:") && !item.description.trim().is_empty(), "{}", item.key);
+            assert!(!item.label.trim().is_empty() && (item.icon.starts_with("lucide:") || item.icon.starts_with("chatnip:")) && !item.description.trim().is_empty(), "{}", item.key);
             assert!(groups.contains(&item.group) && item.group.starts_with(&format!("builtin.{}s", item.kind)), "{} sits in {}", item.key, item.group);
             assert_eq!(builtin_kind(&item.key), Some(item.kind), "{}", item.key);
             let (inputs, outputs) = node_ports(&item.node, &HashMap::new(), None).unwrap();
