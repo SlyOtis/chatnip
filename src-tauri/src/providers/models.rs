@@ -445,7 +445,8 @@ impl Provider {
         };
         let full = self.due(CURSOR_FULL, FULL_SYNC_SECONDS, Utc::now());
         let narrowed: Option<Vec<String>> = delta.as_ref().filter(|d| d.complete && !full).map(|d| d.conversations.clone());
-        let conversations = provider_impl.sync_conversations(auth, Some(since)).await
+        let history_since = Utc::now() - chrono::Duration::days(history_days as i64);
+        let conversations = provider_impl.sync_conversations(auth, Some(if full { history_since } else { since })).await
             .map_err(|e| format!("Failed to sync conversations: {}", e))?;
         
         log::info!("Fetched {} conversations from provider", conversations.len());
@@ -463,7 +464,6 @@ impl Provider {
         .await
         .map_err(|e| format!("Failed to read conversations without messages: {}", e))?;
         let empty: std::collections::HashSet<String> = empty_rows.iter().map(|(id, _)| id.clone()).collect();
-        let history_since = Utc::now() - chrono::Duration::days(history_days as i64);
 
         let mut tx = pool.begin().await
             .map_err(|e| format!("Failed to start transaction: {}", e))?;
@@ -594,7 +594,7 @@ impl Provider {
             member_tasks.push((conversation_id.clone(), conversation.members.clone()));
             
             let external_id = conversation.external_id.clone();
-            if !fresh && !external_id.is_empty() && !empty.contains(&conversation_id) && narrowed.as_ref().is_some_and(|touched| !touched.contains(&external_id)) {
+            if !fresh && !external_id.is_empty() && !empty.contains(&conversation_id) && (narrowed.as_ref().is_some_and(|touched| !touched.contains(&external_id)) || (full && conversation.last_activity < since)) {
                 continue;
             }
             message_fetch_tasks.push((
@@ -1564,6 +1564,8 @@ mod tests {
         fetched: std::sync::atomic::AtomicU32,
         none: bool,
         asked: std::sync::Mutex<Vec<String>>,
+        listed: Vec<(String, DateTime<Utc>)>,
+        listing_since: std::sync::Mutex<Option<DateTime<Utc>>>,
     }
 
     #[async_trait::async_trait]
@@ -1586,9 +1588,13 @@ mod tests {
         async fn validate_tokens(&self, _: &ProviderAuth) -> Result<bool, String> {
             Ok(true)
         }
-        async fn sync_conversations(&self, _: &ProviderAuth, _: Option<DateTime<Utc>>) -> Result<Vec<crate::providers::traits::ResponseConversation>, String> {
+        async fn sync_conversations(&self, _: &ProviderAuth, since: Option<DateTime<Utc>>) -> Result<Vec<crate::providers::traits::ResponseConversation>, String> {
+            *self.listing_since.lock().unwrap() = since;
             if self.none {
                 return Ok(Vec::new());
+            }
+            if !self.listed.is_empty() {
+                return Ok(self.listed.iter().map(|(id, at)| crate::providers::traits::ResponseConversation { external_id: id.clone(), name: id.clone(), conversation_type: ConversationType::Channel, members: Vec::new(), last_activity: *at, metadata: HashMap::new() }).collect());
             }
             Ok(vec![crate::providers::traits::ResponseConversation { external_id: "C1".into(), name: "dev".into(), conversation_type: ConversationType::Channel, members: Vec::new(), last_activity: Utc::now(), metadata: HashMap::new() }])
         }
@@ -1628,7 +1634,7 @@ mod tests {
         let pool = test_pool().await;
         let profile_id = test_profile(&pool).await;
         let provider_id = test_provider(&pool, &profile_id, "mock").await;
-        let fake = Arc::new(Fake { provider: Provider::load_from_db(&pool, &provider_id).await.unwrap(), round: std::sync::Mutex::new(0), complete: false, fetched: std::sync::atomic::AtomicU32::new(0), none: false, asked: std::sync::Mutex::new(Vec::new()) });
+        let fake = Arc::new(Fake { provider: Provider::load_from_db(&pool, &provider_id).await.unwrap(), round: std::sync::Mutex::new(0), complete: false, fetched: std::sync::atomic::AtomicU32::new(0), none: false, asked: std::sync::Mutex::new(Vec::new()), listed: Vec::new(), listing_since: std::sync::Mutex::new(None) });
         Provider::load_from_db(&pool, &provider_id).await.unwrap().ingest(&pool, None, fake.clone()).await.unwrap();
         let (content, metadata, is_read): (String, String, bool) = sqlx::query_as("SELECT content, metadata, is_read FROM message WHERE provider_id = ?1 AND external_id = 'm1'").bind(&provider_id).fetch_one(&pool).await.unwrap();
         assert_eq!(content, "Ny release :tada:");
@@ -1663,7 +1669,7 @@ mod tests {
             .execute(&pool).await.unwrap();
         let mut provider = Provider::load_from_db(&pool, &provider_id).await.unwrap();
         provider.put_cursors(&pool, &HashMap::from([(CURSOR_FULL.to_string(), Utc::now().to_rfc3339())])).await.unwrap();
-        let fake = Arc::new(Fake { provider: Provider::load_from_db(&pool, &provider_id).await.unwrap(), round: std::sync::Mutex::new(0), complete: true, fetched: std::sync::atomic::AtomicU32::new(0), none: false, asked: std::sync::Mutex::new(Vec::new()) });
+        let fake = Arc::new(Fake { provider: Provider::load_from_db(&pool, &provider_id).await.unwrap(), round: std::sync::Mutex::new(0), complete: true, fetched: std::sync::atomic::AtomicU32::new(0), none: false, asked: std::sync::Mutex::new(Vec::new()), listed: Vec::new(), listing_since: std::sync::Mutex::new(None) });
         let count = || sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM message WHERE conversation_id = ?1").bind(&conversation_id);
         assert_eq!(count().fetch_one(&pool).await.unwrap(), 0);
         Provider::load_from_db(&pool, &provider_id).await.unwrap().ingest(&pool, None, fake.clone()).await.unwrap();
@@ -1684,7 +1690,7 @@ mod tests {
             .execute(&pool).await.unwrap();
         let mut provider = Provider::load_from_db(&pool, &provider_id).await.unwrap();
         provider.put_cursors(&pool, &HashMap::from([(CURSOR_FULL.to_string(), Utc::now().to_rfc3339())])).await.unwrap();
-        let fake = Arc::new(Fake { provider: Provider::load_from_db(&pool, &provider_id).await.unwrap(), round: std::sync::Mutex::new(0), complete: true, fetched: std::sync::atomic::AtomicU32::new(0), none: true, asked: std::sync::Mutex::new(Vec::new()) });
+        let fake = Arc::new(Fake { provider: Provider::load_from_db(&pool, &provider_id).await.unwrap(), round: std::sync::Mutex::new(0), complete: true, fetched: std::sync::atomic::AtomicU32::new(0), none: true, asked: std::sync::Mutex::new(Vec::new()), listed: Vec::new(), listing_since: std::sync::Mutex::new(None) });
         Provider::load_from_db(&pool, &provider_id).await.unwrap().ingest(&pool, None, fake.clone()).await.unwrap();
         assert_eq!(fake.fetched.load(std::sync::atomic::Ordering::SeqCst), 1);
         let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM message WHERE conversation_id = ?1").bind(&conversation_id).fetch_one(&pool).await.unwrap();
@@ -1707,7 +1713,7 @@ mod tests {
         }
         let mut provider = Provider::load_from_db(&pool, &provider_id).await.unwrap();
         provider.put_cursors(&pool, &HashMap::from([(CURSOR_FULL.to_string(), Utc::now().to_rfc3339())])).await.unwrap();
-        let fake = Arc::new(Fake { provider: Provider::load_from_db(&pool, &provider_id).await.unwrap(), round: std::sync::Mutex::new(0), complete: true, fetched: std::sync::atomic::AtomicU32::new(0), none: true, asked: std::sync::Mutex::new(Vec::new()) });
+        let fake = Arc::new(Fake { provider: Provider::load_from_db(&pool, &provider_id).await.unwrap(), round: std::sync::Mutex::new(0), complete: true, fetched: std::sync::atomic::AtomicU32::new(0), none: true, asked: std::sync::Mutex::new(Vec::new()), listed: Vec::new(), listing_since: std::sync::Mutex::new(None) });
         Provider::load_from_db(&pool, &provider_id).await.unwrap().ingest(&pool, None, fake.clone()).await.unwrap();
         assert_eq!(fake.fetched.load(std::sync::atomic::Ordering::SeqCst), 50);
         let mut asked = fake.asked.lock().unwrap().clone();
@@ -1716,5 +1722,65 @@ mod tests {
         newest.sort();
         assert_eq!(asked, newest);
         assert!(!asked.contains(&"E59".to_string()));
+    }
+
+    async fn listing_fake(pool: &Pool<Sqlite>, provider_id: &str, listed: Vec<(&str, DateTime<Utc>)>) -> Arc<Fake> {
+        Arc::new(Fake { provider: Provider::load_from_db(pool, provider_id).await.unwrap(), round: std::sync::Mutex::new(0), complete: true, fetched: std::sync::atomic::AtomicU32::new(0), none: false, asked: std::sync::Mutex::new(Vec::new()), listed: listed.into_iter().map(|(id, at)| (id.to_string(), at)).collect(), listing_since: std::sync::Mutex::new(None) })
+    }
+
+    async fn store_conversation_with_message(pool: &Pool<Sqlite>, provider_id: &str, external_id: &str) {
+        let conversation_id = test_conversation(pool, external_id, "channel").await;
+        sqlx::query("INSERT INTO conversation_provider (id, conversation_id, provider_id, external_id, is_primary, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?5)")
+            .bind(format!("cp-{external_id}")).bind(&conversation_id).bind(provider_id).bind(external_id).bind(Utc::now().to_rfc3339())
+            .execute(pool).await.unwrap();
+        let message = ResponseMessage { external_id: format!("held-{external_id}"), content: "Hei".into(), timestamp: Utc::now(), ..Default::default() };
+        save_messages_to_db(pool, &conversation_id, provider_id, "Mock", std::slice::from_ref(&message)).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_sync_that_is_not_full_lists_conversations_since_the_last_sync_minus_an_hour() {
+        let pool = test_pool().await;
+        let profile_id = test_profile(&pool).await;
+        let provider_id = test_provider(&pool, &profile_id, "mock").await;
+        let last_sync = Utc::now() - chrono::Duration::hours(5);
+        sqlx::query("UPDATE provider SET last_sync_at = ?1 WHERE id = ?2").bind(last_sync.to_rfc3339()).bind(&provider_id).execute(&pool).await.unwrap();
+        let mut provider = Provider::load_from_db(&pool, &provider_id).await.unwrap();
+        provider.put_cursors(&pool, &HashMap::from([(CURSOR_FULL.to_string(), Utc::now().to_rfc3339())])).await.unwrap();
+        let fake = listing_fake(&pool, &provider_id, Vec::new()).await;
+        Provider::load_from_db(&pool, &provider_id).await.unwrap().ingest(&pool, None, fake.clone()).await.unwrap();
+        let asked = fake.listing_since.lock().unwrap().expect("the listing was asked");
+        let expected = last_sync - chrono::Duration::hours(1);
+        assert!((asked - expected).num_seconds().abs() < 5, "asked {asked}, expected {expected}");
+    }
+
+    #[tokio::test]
+    async fn a_full_sync_lists_conversations_across_the_history_window() {
+        let pool = test_pool().await;
+        let profile_id = test_profile(&pool).await;
+        let provider_id = test_provider(&pool, &profile_id, "mock").await;
+        let last_sync = Utc::now() - chrono::Duration::hours(5);
+        sqlx::query("UPDATE provider SET last_sync_at = ?1 WHERE id = ?2").bind(last_sync.to_rfc3339()).bind(&provider_id).execute(&pool).await.unwrap();
+        let history_days = crate::models::AppSetting::get_u64(&pool, crate::models::app_setting::SYNC_HISTORY_DAYS).await.unwrap_or_else(|_| crate::models::app_setting::get_default_u64(crate::models::app_setting::SYNC_HISTORY_DAYS));
+        let fake = listing_fake(&pool, &provider_id, Vec::new()).await;
+        Provider::load_from_db(&pool, &provider_id).await.unwrap().ingest(&pool, None, fake.clone()).await.unwrap();
+        let asked = fake.listing_since.lock().unwrap().expect("the listing was asked");
+        let expected = Utc::now() - chrono::Duration::days(history_days as i64);
+        assert!((asked - expected).num_seconds().abs() < 5, "asked {asked}, expected {expected}");
+    }
+
+    #[tokio::test]
+    async fn a_full_sync_skips_a_conversation_with_messages_that_has_been_quiet_since_the_last_sync() {
+        let pool = test_pool().await;
+        let profile_id = test_profile(&pool).await;
+        let provider_id = test_provider(&pool, &profile_id, "mock").await;
+        let last_sync = Utc::now() - chrono::Duration::hours(5);
+        sqlx::query("UPDATE provider SET last_sync_at = ?1 WHERE id = ?2").bind(last_sync.to_rfc3339()).bind(&provider_id).execute(&pool).await.unwrap();
+        store_conversation_with_message(&pool, &provider_id, "QUIET").await;
+        store_conversation_with_message(&pool, &provider_id, "ACTIVE").await;
+        let fake = listing_fake(&pool, &provider_id, vec![("QUIET", Utc::now() - chrono::Duration::days(10)), ("ACTIVE", Utc::now() - chrono::Duration::minutes(5)), ("NEW", Utc::now() - chrono::Duration::days(10))]).await;
+        Provider::load_from_db(&pool, &provider_id).await.unwrap().ingest(&pool, None, fake.clone()).await.unwrap();
+        let mut asked = fake.asked.lock().unwrap().clone();
+        asked.sort();
+        assert_eq!(asked, vec!["ACTIVE".to_string(), "NEW".to_string()]);
     }
 }
