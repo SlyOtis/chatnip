@@ -211,10 +211,10 @@ fn carries(provider: &Provider, is_mail: bool, mime: &str) -> bool {
     provider.capabilities.supports_attachments && (is_mail || provider.provider_type != "microsoft" || mime.starts_with("image/"))
 }
 
-async fn originals(pool: &Pool<Sqlite>, app_data: &Path, quoted: &Quoted, provider: &Provider, is_mail: bool) -> Vec<OutgoingAttachment> {
+async fn originals(pool: &Pool<Sqlite>, quoted: &Quoted, provider: &Provider, is_mail: bool) -> Vec<OutgoingAttachment> {
     let mut out = Vec::new();
     for file in quoted.files.iter().filter(|f| !f.is_inline && carries(provider, is_mail, &f.content_type)) {
-        if let Ok(bytes) = attachment_service::bytes(pool, app_data, &quoted.message_id, file).await {
+        if let Ok(bytes) = attachment_service::bytes(pool, &quoted.message_id, file).await {
             out.push(OutgoingAttachment { name: file.name.clone(), mime_type: file.content_type.clone(), bytes });
         }
     }
@@ -338,7 +338,7 @@ pub async fn send(pool: &Pool<Sqlite>, app_data: &Path, input: SendMessageInput)
     for local_id in strings(metadata.get("forward_of")) {
         let quoted = quoted(pool, &local_id).await?;
         let is_mail = draft.subject.is_some() || quoted.is_mail;
-        draft.attachments.extend(originals(pool, app_data, &quoted, provider, is_mail).await);
+        draft.attachments.extend(originals(pool, &quoted, provider, is_mail).await);
         draft.forwarded.push(OutgoingReference { native: quoted.provider_id == provider.id, ..quoted.reference });
         forwarded_from.push(local_id);
     }
@@ -423,7 +423,7 @@ async fn mail_recipients(pool: &Pool<Sqlite>, conversation_id: &str, provider: &
     Ok(rows.into_iter().flatten().find(|email| email.to_lowercase() != me).into_iter().collect())
 }
 
-pub async fn forward(pool: &Pool<Sqlite>, app_data: &Path, input: PostMessageForwardInput) -> Result<Vec<Message>, String> {
+pub async fn forward(pool: &Pool<Sqlite>, input: PostMessageForwardInput) -> Result<Vec<Message>, String> {
     if input.message_ids.is_empty() {
         return Err("Pick at least one message to forward".to_string());
     }
@@ -467,7 +467,7 @@ pub async fn forward(pool: &Pool<Sqlite>, app_data: &Path, input: PostMessageFor
         }
         if delivery != Delivery::Native {
             for quoted in &picked {
-                draft.attachments.extend(originals(pool, app_data, quoted, provider, is_mail).await);
+                draft.attachments.extend(originals(pool, quoted, provider, is_mail).await);
             }
         }
         if draft.content_type == "markdown" {
@@ -638,7 +638,7 @@ pub async fn post_outbound(pool: &Pool<Sqlite>, app_data: &Path, outbound: Outbo
     match outbound {
         Outbound::Send(input) => Ok(vec![send(pool, app_data, input).await?]),
         Outbound::Reply(input) => Ok(vec![reply(pool, app_data, input).await?]),
-        Outbound::Forward(input) => forward(pool, app_data, input).await,
+        Outbound::Forward(input) => forward(pool, input).await,
     }
 }
 
@@ -1414,7 +1414,7 @@ mod tests {
         assert_eq!(crossed.reply_to_id.as_deref(), Some(teams_message.as_str()));
         assert_eq!(quote_of(&pool, &crossed.id).await.unwrap().map(|m| m.id), Some(teams_message.clone()));
 
-        let reposted = forward(&pool, &app_data, PostMessageForwardInput { message_ids: vec![teams_message.clone()], targets: vec![ForwardTarget { conversation_id: Some(slack_chat.clone()), ..Default::default() }], comment: Some("Se her".into()) }).await.unwrap();
+        let reposted = forward(&pool, PostMessageForwardInput { message_ids: vec![teams_message.clone()], targets: vec![ForwardTarget { conversation_id: Some(slack_chat.clone()), ..Default::default() }], comment: Some("Se her".into()) }).await.unwrap();
         let body = reposted[0].content.clone().unwrap();
         assert!(body.starts_with("Se her\n\n**Forwarded from "), "{}", body);
         assert!(body.contains(" in "));
@@ -1422,7 +1422,7 @@ mod tests {
         assert_eq!(metadata(&reposted[0])["forwarded_from"][0], teams_message.as_str());
 
         let (older, _) = sqlx::query_as::<_, (String, String)>("SELECT id, conversation_id FROM message WHERE provider_id = ?1 AND timestamp < (SELECT timestamp FROM message WHERE id = ?2) AND content IS NOT NULL AND content != '' ORDER BY timestamp DESC LIMIT 1").bind(&slack).bind(&slack_message).fetch_one(&pool).await.unwrap();
-        let native = forward(&pool, &app_data, PostMessageForwardInput { message_ids: vec![slack_message.clone(), older.clone()], targets: vec![ForwardTarget { conversation_id: Some(slack_chat.clone()), ..Default::default() }], comment: None }).await.unwrap();
+        let native = forward(&pool, PostMessageForwardInput { message_ids: vec![slack_message.clone(), older.clone()], targets: vec![ForwardTarget { conversation_id: Some(slack_chat.clone()), ..Default::default() }], comment: None }).await.unwrap();
         let meta = metadata(&native[0]);
         assert_eq!(meta["forward_delivery"], "native");
         let forwarded: Vec<bool> = meta["forwarded"].as_array().unwrap().iter().map(|f| f["native"].as_bool().unwrap()).collect();
@@ -1430,13 +1430,13 @@ mod tests {
         assert_eq!(meta["forwarded_from"][0], older.as_str());
 
         let (_, mail_chat) = latest_in(&pool, &gmail, "email").await;
-        let mailed = forward(&pool, &app_data, PostMessageForwardInput { message_ids: vec![teams_message.clone()], targets: vec![ForwardTarget { conversation_id: Some(mail_chat), to: vec!["anna.berg@client.example".into()], ..Default::default() }], comment: None }).await.unwrap();
+        let mailed = forward(&pool, PostMessageForwardInput { message_ids: vec![teams_message.clone()], targets: vec![ForwardTarget { conversation_id: Some(mail_chat), to: vec!["anna.berg@client.example".into()], ..Default::default() }], comment: None }).await.unwrap();
         assert!(mailed[0].subject.as_deref().unwrap().starts_with("Fwd: "));
         assert!(mailed[0].content.as_deref().unwrap().contains("---------- Forwarded message ---------"));
         assert_eq!(metadata(&mailed[0])["forward_delivery"], "mail");
         assert_eq!(mailed[0].recipients.iter().map(|r| r.address.clone()).collect::<Vec<_>>(), vec!["anna.berg@client.example".to_string()]);
 
-        assert!(forward(&pool, &app_data, PostMessageForwardInput { message_ids: vec![], targets: vec![], comment: None }).await.unwrap_err().contains("at least one message"));
+        assert!(forward(&pool, PostMessageForwardInput { message_ids: vec![], targets: vec![], comment: None }).await.unwrap_err().contains("at least one message"));
     }
 
     #[tokio::test(flavor = "multi_thread")]

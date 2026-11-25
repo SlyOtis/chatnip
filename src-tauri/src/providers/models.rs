@@ -802,7 +802,6 @@ impl Provider {
         let message_service = MessageService::new(pool.clone());
         let load_options = MessageLoadOptions {
             load_reactions: true,
-            load_assets: true,
             load_sender_details: true,
             limit: Some(50),
             offset: None,

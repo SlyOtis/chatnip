@@ -1737,7 +1737,7 @@ impl RunEffects {
         }
         let message = match forward_input {
             Some(input) => {
-                let sent = crate::services::outbound_service::forward(&self.runner.pool, &self.runner.app_data, input).await?.into_iter().next().ok_or("Nothing was forwarded")?;
+                let sent = crate::services::outbound_service::forward(&self.runner.pool, input).await?.into_iter().next().ok_or("Nothing was forwarded")?;
                 if let Some(app) = &self.runner.app {
                     app.emit("conversation-sent", &conversation_id).ok();
                 }
@@ -2111,7 +2111,7 @@ impl Effects for RunEffects {
             }
             "receipt_extract" => {
                 let message = id_of(&arg(0)).ok_or("Pass the message to read")?;
-                let material = receipt_service::material(pool, &self.runner.app_data, &self.runner.cache, &message).await?;
+                let material = receipt_service::material(pool, &self.runner.cache, &message).await?;
                 self.note("done", format!("Body: {} characters", text(material.get("body")).chars().count()));
                 for file in material["files"].as_array().into_iter().flatten() {
                     let name = text(file.get("name"));

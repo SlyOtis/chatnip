@@ -189,7 +189,7 @@ pub fn body_text(content: &str, content_type: &str) -> String {
     capped(&text, TEXT_LIMIT)
 }
 
-pub async fn material(pool: &Pool<Sqlite>, app_data: &Path, cache: &Path, message_id: &str) -> Result<Value, String> {
+pub async fn material(pool: &Pool<Sqlite>, cache: &Path, message_id: &str) -> Result<Value, String> {
     let row = sqlx::query(
         "SELECT m.id, m.conversation_id, m.subject, m.content, m.content_type, m.sender_name, m.sender_email, m.timestamp, m.attachments,
             c.name AS conversation_name, p.provider_type, p.name AS connection
@@ -211,7 +211,7 @@ pub async fn material(pool: &Pool<Sqlite>, app_data: &Path, cache: &Path, messag
             files.push(entry);
             continue;
         }
-        match attachment_service::cached(pool, app_data, cache, message_id, attachment).await {
+        match attachment_service::cached(pool, cache, message_id, attachment).await {
             Ok(path) => {
                 entry["path"] = json!(path.to_string_lossy());
                 match std::fs::read(&path) {
@@ -893,7 +893,7 @@ mod tests {
         ]);
         sqlx::query("UPDATE message SET attachments = ?1, content_type = 'html', subject = 'Din ordre' WHERE id = ?2").bind(attachments.to_string()).bind(&message).execute(&pool).await.unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let m = super::material(&pool, dir.path(), dir.path(), &message).await.unwrap();
+        let m = super::material(&pool, dir.path(), &message).await.unwrap();
         assert_eq!(m["body"], "Kvitteringen ligger vedlagt.");
         let files = m["files"].as_array().unwrap();
         assert_eq!(files.len(), 2);

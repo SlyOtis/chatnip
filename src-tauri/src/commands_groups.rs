@@ -198,10 +198,9 @@ pub async fn post_chat_backfill(service: State<'_, ChatnipService>, app: AppHand
 pub async fn post_attachment_open(service: State<'_, ChatnipService>, app: AppHandle, input: AttachmentOpenInput) -> Result<String, String> {
     use tauri::Manager;
     use tauri_plugin_opener::OpenerExt;
-    let app_data = app.path().app_data_dir().map_err(|e| format!("Failed to find the app data folder: {}", e))?;
     let cache = app.path().app_cache_dir().map_err(|e| format!("Failed to find the app cache folder: {}", e))?;
     let path = match (&input.message_id, &input.attachment_id, &input.path) {
-        (Some(message_id), Some(attachment_id), _) => attachment_service::cached_by_id(service.db(), &app_data, &cache, message_id, attachment_id).await?,
+        (Some(message_id), Some(attachment_id), _) => attachment_service::cached_by_id(service.db(), &cache, message_id, attachment_id).await?,
         (_, _, Some(path)) => {
             let path = std::path::PathBuf::from(path);
             if !attachment_service::inside_cache(&cache, &path) {

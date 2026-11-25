@@ -4,7 +4,7 @@ use uuid::Uuid;
 use chrono::Utc;
 use futures::future::try_join_all;
 
-use crate::models::{Message, Asset, User};
+use crate::models::{Message, User};
 use crate::providers::models::ProviderAuth;
 use crate::providers::microsoft::MicrosoftProvider;
 
@@ -25,14 +25,12 @@ pub struct EnhancedMessage {
     #[serde(flatten)]
     pub message: Message,
     pub reactions: Vec<MessageReaction>,
-    pub assets: Vec<Asset>,
     pub sender_details: Option<User>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MessageLoadOptions {
     pub load_reactions: bool,
-    pub load_assets: bool,
     pub load_sender_details: bool,
     pub limit: Option<u32>,
     pub offset: Option<u32>,
@@ -42,7 +40,6 @@ impl Default for MessageLoadOptions {
     fn default() -> Self {
         Self {
             load_reactions: true,
-            load_assets: true,
             load_sender_details: true,
             limit: Some(50),
             offset: None,
@@ -135,7 +132,7 @@ impl MessageService {
         self.enhance_message(message, &options).await
     }
 
-    /// Enhance a message with reactions, assets, and sender details
+    /// Enhance a message with reactions and sender details
     async fn enhance_message(
         &self,
         message: Message,
@@ -146,12 +143,6 @@ impl MessageService {
         // Load all associated data sequentially
         let reactions = if options.load_reactions {
             self.load_message_reactions(message_id).await?
-        } else {
-            Vec::new()
-        };
-        
-        let assets = if options.load_assets {
-            self.load_message_assets(message_id).await?
         } else {
             Vec::new()
         };
@@ -169,7 +160,6 @@ impl MessageService {
         Ok(EnhancedMessage {
             message,
             reactions,
-            assets,
             sender_details,
         })
     }
@@ -191,30 +181,6 @@ impl MessageService {
                 external_id: row.get("external_id"),
                 reaction_type: row.get("reaction_type"),
                 reaction_value: row.get("reaction_value"),
-                created_at: row.get("created_at"),
-                updated_at: row.get("updated_at"),
-            })
-            .collect())
-    }
-
-    /// Load assets (attachments, images, files) for a specific message
-    async fn load_message_assets(&self, message_id: &str) -> Result<Vec<Asset>, String> {
-        let rows = sqlx::query("SELECT * FROM assets WHERE message_id = ?1 ORDER BY created_at")
-            .bind(message_id)
-            .fetch_all(&self.pool)
-            .await
-            .map_err(|e| format!("Failed to load assets: {}", e))?;
-
-        Ok(rows
-            .into_iter()
-            .map(|row| Asset {
-                id: row.get("id"),
-                profile_id: row.get("profile_id"),
-                name: row.get("name"),
-                url: row.get("url"),
-                asset_type: row.get("type"),
-                mime_type: row.get("mime_type"),
-                path: row.get("path"),
                 created_at: row.get("created_at"),
                 updated_at: row.get("updated_at"),
             })
@@ -268,13 +234,13 @@ impl MessageService {
         }
     }
 
-    /// Sync message assets from Microsoft Graph API
+    /// Sync message reactions from Microsoft Graph API
     pub async fn sync_message_assets_from_graph(
         &self,
         message: &Message,
         auth: &ProviderAuth,
         _provider: &MicrosoftProvider,
-    ) -> Result<Vec<Asset>, String> {
+    ) -> Result<(), String> {
         // This would integrate with Microsoft Graph API to fetch:
         // 1. Attachments
         // 2. Hosted content (images, files)
@@ -283,49 +249,7 @@ impl MessageService {
         let api_endpoint = std::env::var("MICROSOFT_API_ENDPOINT")
             .unwrap_or_else(|_| "https://graph.microsoft.com/v1.0".to_string());
         
-        let mut assets = Vec::new();
-        
         if let Some(conversation_id) = &message.conversation_id {
-            // Fetch message attachments
-            let attachments_url = format!(
-                "{}/chats/{}/messages/{}/attachments",
-                api_endpoint, conversation_id, message.external_id
-            );
-            
-            if let Ok(response) = reqwest::Client::new()
-                .get(&attachments_url)
-                .bearer_auth(&auth.access_token)
-                .send()
-                .await
-            {
-                if response.status().is_success() {
-                    if let Ok(data) = response.json::<serde_json::Value>().await {
-                        if let Some(attachments) = data["value"].as_array() {
-                            for attachment in attachments {
-                                let asset_id = Uuid::new_v4().to_string();
-                                let now = Utc::now().to_rfc3339();
-                                
-                                let asset = Asset {
-                                    id: asset_id.clone(),
-                                    profile_id: "default".to_string(), // TODO: Get from context
-                                    name: attachment["name"].as_str().unwrap_or("Unknown").to_string(),
-                                    url: attachment["contentUrl"].as_str().map(|s| s.to_string()),
-                                    asset_type: "attachment".to_string(),
-                                    mime_type: attachment["contentType"].as_str().unwrap_or("application/octet-stream").to_string(),
-                                    path: None,
-                                    created_at: now.clone(),
-                                    updated_at: now,
-                                };
-                                
-                                // Save to database
-                                let _ = self.save_asset(&asset, &message.id).await;
-                                assets.push(asset);
-                            }
-                        }
-                    }
-                }
-            }
-            
             // Fetch reactions
             let reactions_url = format!(
                 "{}/chats/{}/messages/{}",
@@ -359,31 +283,6 @@ impl MessageService {
             }
         }
         
-        Ok(assets)
-    }
-
-    /// Save an asset to the database
-    async fn save_asset(&self, asset: &Asset, message_id: &str) -> Result<(), String> {
-        sqlx::query(
-            r#"INSERT OR REPLACE INTO assets (
-                id, profile_id, message_id, name, url, type, mime_type, path, 
-                created_at, updated_at
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)"#
-        )
-        .bind(&asset.id)
-        .bind(&asset.profile_id)
-        .bind(message_id)
-        .bind(&asset.name)
-        .bind(&asset.url)
-        .bind(&asset.asset_type)
-        .bind(&asset.mime_type)
-        .bind(&asset.path)
-        .bind(&asset.created_at)
-        .bind(&asset.updated_at)
-        .execute(&self.pool)
-        .await
-        .map_err(|e| format!("Failed to save asset: {}", e))?;
-
         Ok(())
     }
 
@@ -806,7 +705,6 @@ mod tests {
         let service = MessageService::new(pool);
         let options = MessageLoadOptions {
             load_reactions: false,
-            load_assets: false,
             load_sender_details: false,
             limit: None,
             offset: None,
@@ -824,7 +722,6 @@ mod tests {
         let service = MessageService::new(pool);
         let options = MessageLoadOptions {
             load_reactions: false,
-            load_assets: false,
             load_sender_details: false,
             limit: None,
             offset: None,
@@ -848,7 +745,6 @@ mod tests {
         let service = MessageService::new(pool);
         let options = MessageLoadOptions {
             load_reactions: false,
-            load_assets: false,
             load_sender_details: false,
             limit: Some(2),
             offset: None,

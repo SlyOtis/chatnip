@@ -1476,7 +1476,6 @@ pub async fn get_conversation(
     let message_service = MessageService::new(service.db().clone());
     let load_options = MessageLoadOptions {
         load_reactions: true,
-        load_assets: true,
         load_sender_details: true,
         limit: Some(50),
         offset: None,
@@ -1849,7 +1848,6 @@ pub async fn get_current_conversation(
             let message_service = MessageService::new(service.db().clone());
             let load_options = MessageLoadOptions {
                 load_reactions: true,
-                load_assets: true,
                 load_sender_details: true,
                 limit: Some(50),
                 offset: None,
@@ -1940,7 +1938,6 @@ pub async fn put_current_conversation(
     let message_service = MessageService::new(service.db().clone());
     let load_options = MessageLoadOptions {
         load_reactions: true,
-        load_assets: true,
         load_sender_details: true,
         limit: Some(50),
         offset: None,
@@ -2083,7 +2080,6 @@ pub async fn get_current_messages(
             limit: Some(50),
             offset: None,
             load_reactions: true,
-            load_assets: true,
             load_sender_details: true,
         }
     ).await?;
@@ -2293,12 +2289,12 @@ pub async fn load_message_assets(
             
             // Ensure we have valid auth tokens (will refresh if needed)
             if let Ok(auth) = provider.ensure_valid_auth(service.db(), &provider_id).await {
-                // Sync assets from Graph API
+                // Sync reactions from Graph API
                 match message_service.sync_message_assets_from_graph(&enhanced_message.message, &auth, &provider).await {
-                        Ok(assets) => {
-                            log::info!("Synced {} assets for message {}", assets.len(), message_id);
+                        Ok(()) => {
+                            log::info!("Synced reactions for message {}", message_id);
                             
-                            // Reload the message with updated assets
+                            // Reload the message with updated reactions
                             if let Ok(updated_message) = message_service
                                 .load_message(&message_id, MessageLoadOptions::default())
                                 .await
@@ -2308,7 +2304,7 @@ pub async fn load_message_assets(
                             }
                         }
                         Err(e) => {
-                            log::error!("Failed to sync assets for message {}: {}", message_id, e);
+                            log::error!("Failed to sync reactions for message {}: {}", message_id, e);
                         }
                     }
                     
