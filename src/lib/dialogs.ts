@@ -1,6 +1,6 @@
 import type { Component } from 'svelte'
 
-export type DialogName = 'add-account' | 'event-create' | 'event-detail' | 'search' | 'shortcuts' | 'channel-browser' | 'discuss' | 'email-compose' | 'forward' | 'image-upload' | 'new-chat' | 'set-status' | 'icon-picker' | 'emoji-picker' | 'gif-picker' | 'tag-editor' | 'chat-dialog' | 'identity-add' | 'stats-sender' | 'group-editor' | 'inbox-editor' | 'origin-editor' | 'play' | 'prompt-editor' | 'expectation-editor' | 'case-picker' | 'case-rule' | 'content-picker' | 'content-import'
+export type DialogName = 'add-account' | 'event-create' | 'event-detail' | 'search' | 'shortcuts' | 'channel-browser' | 'discuss' | 'email-compose' | 'forward' | 'image-upload' | 'new-chat' | 'set-status' | 'icon-picker' | 'emoji-picker' | 'gif-picker' | 'tag-editor' | 'chat-dialog' | 'identity-add' | 'stats-sender' | 'group-editor' | 'inbox-editor' | 'origin-editor' | 'play' | 'prompt-editor' | 'expectation-editor' | 'case-picker' | 'case-rule' | 'content-picker' | 'content-import' | 'speech-models'
 
 export const DIALOGS: Record<DialogName, () => Promise<{ default: Component<never> }>> = {
   'add-account': () => import('$lib/components/settings/AddAccount.svelte') as Promise<{ default: Component<never> }>,
@@ -31,7 +31,8 @@ export const DIALOGS: Record<DialogName, () => Promise<{ default: Component<neve
   'case-picker': () => import('$lib/components/cases/CasePicker.svelte') as Promise<{ default: Component<never> }>,
   'case-rule': () => import('$lib/components/cases/CaseRuleEditor.svelte') as Promise<{ default: Component<never> }>,
   'content-picker': () => import('$lib/components/content/ContentPicker.svelte') as Promise<{ default: Component<never> }>,
-  'content-import': () => import('$lib/components/content/ContentImport.svelte') as Promise<{ default: Component<never> }>
+  'content-import': () => import('$lib/components/content/ContentImport.svelte') as Promise<{ default: Component<never> }>,
+  'speech-models': () => import('$lib/components/settings/SpeechModels.svelte') as Promise<{ default: Component<never> }>
 }
 
 export function dialogComponent(name: string): (() => Promise<{ default: Component<never> }>) | null {

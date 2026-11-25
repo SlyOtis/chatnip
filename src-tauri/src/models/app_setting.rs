@@ -258,6 +258,23 @@ pub const MOVED_FEATURES: [(&str, &[&str]); 6] = [
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct WhisperSuggestion {
+    pub repo: &'static str,
+    pub file: &'static str,
+    pub size: &'static str,
+    pub good_for: &'static str,
+}
+
+pub const WHISPER_SUGGESTIONS: [WhisperSuggestion; 6] = [
+    WhisperSuggestion { repo: "ggerganov/whisper.cpp", file: "ggml-large-v3-turbo-q5_0.bin", size: "547 MB", good_for: "The best balance of speed and accuracy" },
+    WhisperSuggestion { repo: "ggerganov/whisper.cpp", file: "ggml-large-v3-turbo-q8_0.bin", size: "833 MB", good_for: "The turbo model at higher precision" },
+    WhisperSuggestion { repo: "ggerganov/whisper.cpp", file: "ggml-large-v3-q5_0.bin", size: "1031 MB", good_for: "The most accurate multilingual model" },
+    WhisperSuggestion { repo: "ggerganov/whisper.cpp", file: "ggml-medium-q5_0.bin", size: "514 MB", good_for: "Accurate multilingual dictation on a lighter model" },
+    WhisperSuggestion { repo: "ggerganov/whisper.cpp", file: "ggml-small-q5_1.bin", size: "181 MB", good_for: "Quick dictation on machines with little memory" },
+    WhisperSuggestion { repo: "ggerganov/whisper.cpp", file: "ggml-base-q5_1.bin", size: "56 MB", good_for: "The fastest, for short and clear speech" },
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct OllamaSuggestion {
     pub name: &'static str,
     pub size: &'static str,
@@ -589,5 +606,16 @@ mod tests {
         assert!(found.is_empty(), "model ids belong in the settings registry:\n{}", found.join("\n"));
         assert!(OLLAMA_SUGGESTIONS.iter().all(|s| model.is_match(s.name)));
         assert!(model.is_match(get_default(VOICE_MODEL_URL).unwrap()) && model.is_match(get_default(VOICE_VAD_URL).unwrap()));
+    }
+
+    #[test]
+    fn the_whisper_suggestions_are_distinct_ggml_files_and_include_the_default() {
+        let files: std::collections::HashSet<&str> = WHISPER_SUGGESTIONS.iter().map(|s| s.file).collect();
+        assert_eq!(files.len(), WHISPER_SUGGESTIONS.len(), "the file name is the cache key, so two choices may not share it");
+        assert!(WHISPER_SUGGESTIONS.iter().all(|s| s.file.starts_with("ggml-") && s.file.ends_with(".bin")));
+        assert!(WHISPER_SUGGESTIONS.iter().all(|s| !s.repo.is_empty() && !s.size.is_empty() && !s.good_for.is_empty()));
+        let default = get_default(VOICE_MODEL_URL).unwrap();
+        let recommended = WHISPER_SUGGESTIONS.iter().filter(|s| default == format!("https://huggingface.co/{}/resolve/main/{}", s.repo, s.file)).count();
+        assert_eq!(recommended, 1);
     }
 }

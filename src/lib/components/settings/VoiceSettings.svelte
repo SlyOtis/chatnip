@@ -1,12 +1,14 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { Button, Row, Section, Segmented, Switch } from '$lib/components/ui'
+  import { Button, IconButton, Row, Section, Segmented, Switch } from '$lib/components/ui'
   import { formatBytes, pullPercent } from '$lib/intelligence'
+  import { openDialog } from '$lib/dialog'
   import { formatHotkey, HOTKEYS, voice } from '$lib/voice.svelte'
   import { t } from '$lib/i18n.svelte'
   import SettingFields from './SettingFields.svelte'
   import ModelChoice from './ModelChoice.svelte'
   import type { SettingField } from '$lib/settings'
+  import type { SpeechModelsProps, SpeechModelsResult } from './SpeechModels.svelte'
 
   const fields: SettingField[] = [
     { key: 'voice.debounce_ms', anchor: 'voice.correction-delay', label: 'settings.voice.correctionDelay', hint: 'settings.voice.correctionDelayHint' },
@@ -34,6 +36,11 @@
     { value: 'off', label: t('settings.voice.cleanupOff') }
   ])
   const hotkeys = $derived(HOTKEYS.map((value) => ({ value, label: value === 'off' ? t('settings.voice.hotkeyOff') : formatHotkey(value), mono: value !== 'off' })))
+
+  async function chooseModels() {
+    await openDialog<SpeechModelsResult, SpeechModelsProps>('speech-models', {}, { width: 512, height: 600, label: t('settings.voice.models') })
+    voice.load().catch((error) => (failure = String(error)))
+  }
 
   onMount(() => {
     voice.load().catch((error) => (failure = String(error)))
@@ -67,9 +74,14 @@
           </span>
         {/each}
       </div>
+      <IconButton size="sm" icon="lucide:x" label={t('settings.voice.cancel')} testid="voice-cancel" disabled={busy} onclick={() => run(() => voice.deleteSetup())} />
     {:else}
       <span data-testid="voice-models-state" data-present={present} class="text-[12.5px] {present ? 'text-ink-2' : 'text-ink-3'}">{present ? `${t('settings.voice.ready')} · ${formatBytes(bytes)}` : t('settings.voice.missing')}</span>
       <Button size="sm" testid="voice-setup" icon="lucide:download" disabled={busy || voice.settingUp} onclick={() => run(() => voice.setUp(present))}>{present ? t('settings.voice.setUpAgain') : t('settings.voice.setUp')}</Button>
+      {#if present}
+        <IconButton size="sm" icon="lucide:trash-2" tone="danger" label={t('settings.voice.delete')} testid="voice-delete" disabled={busy || voice.settingUp} onclick={() => run(() => voice.deleteSetup())} />
+      {/if}
+      <Button size="sm" testid="voice-choose" icon="lucide:list" disabled={busy} onclick={chooseModels}>{t('settings.voice.choose')}</Button>
     {/if}
   </Row>
   <Row id="voice.language" label={t('settings.voice.language')} hint={t('settings.voice.languageHint')}>

@@ -1,6 +1,6 @@
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import * as api from '$lib/tauri/api'
-import type { VoiceEvent, VoiceSetup, VoiceSetupProgress } from '$lib/tauri/types'
+import type { VoiceChoice, VoiceEvent, VoiceSetup, VoiceSetupProgress } from '$lib/tauri/types'
 import { requirementAnchor, settingHref, type SettingAnchor } from '$lib/settings'
 
 export const VOICE_EVENT = 'voice'
@@ -277,6 +277,18 @@ class Voice {
     await this.subscribe()
     await api.postVoiceSetup(force)
     await this.load()
+  }
+
+  async deleteSetup() {
+    await api.deleteVoiceSetup()
+    return this.load()
+  }
+
+  async choose(choice: VoiceChoice) {
+    await api.putAppSetting('voice.model_url', choice.url)
+    await api.putAppSetting('voice.model', choice.present ? choice.path : '')
+    if (choice.present) return this.load()
+    return this.setUp(false)
   }
 
   async put(key: 'voice.enabled' | 'voice.language' | 'voice.cleanup' | 'voice.hotkey', value: string) {

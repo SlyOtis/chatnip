@@ -221,10 +221,23 @@ pub struct VoiceModel {
     pub bytes: u64,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct VoiceChoice {
+    pub name: String,
+    pub url: String,
+    pub size: &'static str,
+    pub good_for: &'static str,
+    pub path: String,
+    pub present: bool,
+    pub selected: bool,
+    pub recommended: bool,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct VoiceSetup {
     pub settings: VoiceSettings,
     pub models: Vec<VoiceModel>,
+    pub choices: Vec<VoiceChoice>,
     pub unmet: Vec<Requirement>,
     pub ready: bool,
     pub microphone: &'static str,
@@ -288,6 +301,7 @@ fn sessions() -> &'static Mutex<HashMap<String, Arc<AtomicBool>>> {
 }
 
 static SETTING_UP: AtomicBool = AtomicBool::new(false);
+static CANCEL_SETUP: AtomicBool = AtomicBool::new(false);
 
 fn get_engine(model: &str, vad: &str) -> Result<Arc<Engine>, String> {
     let mut held = engines().lock().map_err(|_| "The voice engine is poisoned".to_string())?;
@@ -350,12 +364,24 @@ pub fn get_models(settings: &VoiceSettings, cache: &Path) -> Vec<VoiceModel> {
 
 pub async fn get_voice_setup(app: &AppHandle, pool: &Pool<Sqlite>) -> Result<VoiceSetup, String> {
     let settings = VoiceSettings::get(pool).await?;
-    let models = get_models(&settings, &get_cache_dir(app)?);
+    let cache = get_cache_dir(app)?;
+    let models = get_models(&settings, &cache);
+    let default_url = app_setting::get_default(app_setting::VOICE_MODEL_URL).unwrap_or_default();
+    let choices = app_setting::WHISPER_SUGGESTIONS
+        .iter()
+        .map(|suggestion| {
+            let url = format!("https://huggingface.co/{}/resolve/main/{}", suggestion.repo, suggestion.file);
+            let path = cache.join(suggestion.file);
+            let present = std::fs::metadata(&path).ok().filter(|m| m.is_file()).map(|m| m.len() > 0).unwrap_or(false);
+            VoiceChoice { name: suggestion.file.to_string(), selected: settings.model_url == url, recommended: url == default_url, url, size: suggestion.size, good_for: suggestion.good_for, path: path.to_string_lossy().to_string(), present }
+        })
+        .collect();
     let unmet: Vec<Requirement> = settings.unmet(file_exists).into_iter().filter_map(action_script::requirement).collect();
     Ok(VoiceSetup {
         ready: unmet.is_empty(),
         unmet,
         models,
+        choices,
         settings,
         microphone: get_microphone(),
         cleanup_available: cleanup_available(pool).await,
@@ -368,6 +394,7 @@ pub fn post_voice_setup(app: AppHandle, force: bool) -> Result<(), String> {
     if SETTING_UP.swap(true, Ordering::SeqCst) {
         return Err("Voice is already being set up".to_string());
     }
+    CANCEL_SETUP.store(false, Ordering::SeqCst);
     let dir = match get_cache_dir(&app) {
         Ok(dir) => dir,
         Err(e) => {
@@ -381,6 +408,21 @@ pub fn post_voice_setup(app: AppHandle, force: bool) -> Result<(), String> {
         delete_engine();
         let _ = app.emit(SETUP_EVENT, SetupProgress { model: String::new(), completed: 0, total: None, done: true, finished: true, error: result.err() });
     });
+    Ok(())
+}
+
+pub async fn delete_voice_setup(app: &AppHandle, service: &ChatnipService) -> Result<(), String> {
+    if SETTING_UP.load(Ordering::SeqCst) {
+        CANCEL_SETUP.store(true, Ordering::SeqCst);
+    }
+    let cache = get_cache_dir(app)?;
+    let settings = VoiceSettings::get(service.db()).await?;
+    let model = get_models(&settings, &cache).remove(0);
+    if file_exists(&model.path) && Path::new(&model.path).starts_with(&cache) {
+        tokio::fs::remove_file(&model.path).await.map_err(|e| format!("{} could not be removed: {}", model.path, e))?;
+    }
+    service.with_write_lock(|pool| async move { AppSetting::put(&pool, app_setting::VOICE_MODEL, "").await }).await?;
+    delete_engine();
     Ok(())
 }
 
@@ -405,6 +447,9 @@ async fn put_models(app: &AppHandle, dir: &Path, force: bool) -> Result<(), Stri
                     let _ = app.emit(SETUP_EVENT, progress);
                 })
                 .await?;
+                if CANCEL_SETUP.load(Ordering::SeqCst) {
+                    return Ok(());
+                }
             }
             target
         };
@@ -426,6 +471,11 @@ async fn put_model_file(url: &str, target: &Path, emit: impl Fn(SetupProgress)) 
     let (mut completed, mut shown) = (0u64, 0u64);
     let step = total.map(|t| (t / 100).max(1 << 20)).unwrap_or(4 << 20);
     while let Some(chunk) = response.chunk().await.map_err(|e| format!("The download of {} stopped: {}", name, e))? {
+        if CANCEL_SETUP.load(Ordering::SeqCst) {
+            drop(file);
+            let _ = tokio::fs::remove_file(&part).await;
+            return Ok(());
+        }
         file.write_all(&chunk).await.map_err(|e| format!("{} could not be written: {}", part.display(), e))?;
         completed += chunk.len() as u64;
         if completed - shown >= step {
@@ -1379,5 +1429,13 @@ mod tests {
         let system = intelligence_service::render(&spec.system, &json!({ "vocabulary": "Kari, Ola" })).unwrap();
         assert!(system.ends_with("<VOCABULARY>Kari, Ola</VOCABULARY>"));
         assert!(spec.output_schema.is_none());
+    }
+
+    #[test]
+    fn each_whisper_choice_url_resolves_to_its_own_cache_file_name() {
+        for suggestion in app_setting::WHISPER_SUGGESTIONS.iter() {
+            let url = format!("https://huggingface.co/{}/resolve/main/{}", suggestion.repo, suggestion.file);
+            assert_eq!(get_file_name(&url), suggestion.file);
+        }
     }
 }

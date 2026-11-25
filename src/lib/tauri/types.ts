@@ -2647,6 +2647,17 @@ export interface VoiceModel {
   bytes: number;
 }
 
+export interface VoiceChoice {
+  name: string;
+  url: string;
+  size: string;
+  good_for: string;
+  path: string;
+  present: boolean;
+  selected: boolean;
+  recommended: boolean;
+}
+
 export interface VoiceRequirement {
   key: string;
   label: string;
@@ -2655,6 +2666,7 @@ export interface VoiceRequirement {
 export interface VoiceSetup {
   settings: VoiceSettings;
   models: VoiceModel[];
+  choices: VoiceChoice[];
   unmet: VoiceRequirement[];
   ready: boolean;
   microphone: MicrophoneAccess;

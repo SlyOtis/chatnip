@@ -13,6 +13,11 @@ pub async fn post_voice_setup(app: AppHandle, force: Option<bool>) -> Result<(),
 }
 
 #[tauri::command]
+pub async fn delete_voice_setup(app: AppHandle, service: State<'_, ChatnipService>) -> Result<(), String> {
+    voice_service::delete_voice_setup(&app, &service).await
+}
+
+#[tauri::command]
 pub async fn post_voice(app: AppHandle, service: State<'_, ChatnipService>, conversation_id: Option<String>) -> Result<String, String> {
     voice_service::post_voice(app, service.db().clone(), conversation_id).await
 }

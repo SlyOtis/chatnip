@@ -469,6 +469,21 @@ async fn the_voice_section_shows_switched_off_then_needs_setup_without_downloadi
     app.see(&state).await;
     let setup = app.engine("get_voice_setup", json!({})).await.unwrap();
     assert_eq!(setup["ready"], json!(false));
+    let choices = setup["choices"].as_array().unwrap();
+    assert_eq!(choices.len(), 6);
+    for choice in choices {
+        let mut keys: Vec<&str> = choice.as_object().unwrap().keys().map(String::as_str).collect();
+        keys.sort();
+        assert_eq!(keys, ["good_for", "name", "path", "present", "recommended", "selected", "size", "url"]);
+        assert_eq!(choice["present"], json!(false));
+    }
+    let recommended: Vec<&Value> = choices.iter().filter(|c| c["recommended"] == json!(true)).collect();
+    assert_eq!(recommended.len(), 1, "exactly one choice is recommended");
+    assert_eq!(recommended[0]["selected"], json!(true), "the recommended choice is selected on a fresh app");
+    assert_eq!(choices.iter().filter(|c| c["selected"] == json!(true)).count(), 1);
+    app.see(&tid("voice-choose")).await;
+    assert!(!app.exists(&tid("voice-delete")).await);
+    assert!(!app.exists(&tid("voice-cancel")).await);
     toggle(&app, "voice.enabled").await;
     settled(&app, "voice.enabled", "true").await;
     app.wait("the switch to show on", "document.getElementById('voice.enabled').querySelector('[role=switch]').getAttribute('aria-checked') === 'true'").await;
@@ -789,4 +804,27 @@ async fn the_layouts_editor_has_one_tab_strip_a_kind_picker_and_a_panel_that_clo
 
 async fn shut(app: &App) {
     app.wait("the assistant panel to close", &format!("document.querySelector({}).getAttribute('aria-pressed') === null && document.querySelector({}).closest('[inert]') !== null", js_string(&tid("template-assistant-toggle")), js_string(&tid("template-assistant")))).await;
+}
+
+#[tokio::test]
+async fn deleting_the_voice_setup_on_a_fresh_app_succeeds_and_stays_not_ready() {
+    let app = App::fresh().await;
+    app.engine("delete_voice_setup", json!({})).await.unwrap();
+    let setup = app.engine("get_voice_setup", json!({})).await.unwrap();
+    assert_eq!(setup["ready"], json!(false));
+    assert_eq!(setup["choices"].as_array().unwrap().iter().filter(|c| c["present"] == json!(true)).count(), 0);
+}
+
+#[tokio::test]
+async fn the_choose_button_opens_the_speech_models_dialog_listing_every_choice() {
+    let app = App::fresh().await;
+    visit(&app, "voice").await;
+    app.intercept(&["post_voice_setup"]).await;
+    app.click(&tid("voice-choose")).await;
+    app.see(&tid("speech-models")).await;
+    let items = format!("{} button[data-value]", tid("speech-models"));
+    assert_eq!(app.count(&items).await, 6);
+    let setup = app.engine("get_voice_setup", json!({})).await.unwrap();
+    let selected = setup["choices"].as_array().unwrap().iter().find(|c| c["selected"] == json!(true)).unwrap()["name"].as_str().unwrap().to_string();
+    assert_eq!(app.attr(&format!("{}[data-value=\"{}\"]", items, selected), "aria-pressed").await.as_deref(), Some("true"));
 }
