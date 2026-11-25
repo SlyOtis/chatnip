@@ -1,5 +1,6 @@
 <script lang="ts">
   import { portal } from '$lib/popover'
+  import { pointerDrag } from '$lib/drag'
   import Icon from '@iconify/svelte'
   import { IconButton } from '$lib/components/ui'
   import type { Action, ActionCatalog, ActionGroup } from '$lib/tauri/types'
@@ -48,40 +49,34 @@
   }
 
   function down(event: PointerEvent, item: TreeItem) {
-    if (event.button !== 0 || (event.target as HTMLElement).closest('button[data-control], input')) return
+    if ((event.target as HTMLElement).closest('button[data-control], input')) return
     const fixed = !!item.group?.builtin || !!item.action?.builtin
-    const start = { x: event.clientX, y: event.clientY }
-    const move = (e: PointerEvent) => {
-      if (!dragging && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 6) return
-      dragging = { item, x: e.clientX, y: e.clientY }
-      if (fixed) return
-      const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-tree-row]') as HTMLElement | null
-      const id = hit?.dataset.treeRow ?? null
-      const kind = hit?.dataset.treeKind as 'group' | 'action' | undefined
-      const invalid = !id || id === item.id || hit?.dataset.treeBuiltin === 'true' || (item.kind === 'group' && kind === 'group' && descendsFrom(groups, id, item.id))
-      target = invalid || !kind ? null : { id: id!, kind }
-    }
-    const up = (e: PointerEvent) => {
-      window.removeEventListener('pointermove', move)
-      window.removeEventListener('pointerup', up)
-      const drop = target
-      const was = dragging
-      dragging = null
-      target = null
-      if (!was) return
-      if (item.action && ongraph && document.elementFromPoint(e.clientX, e.clientY)?.closest('.action-graph')) {
-        ongraph(item.action, e.clientX, e.clientY)
-        return
+    pointerDrag(event, {
+      onmove: (e) => {
+        dragging = { item, x: e.clientX, y: e.clientY }
+        if (fixed) return
+        const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-tree-row]') as HTMLElement | null
+        const id = hit?.dataset.treeRow ?? null
+        const kind = hit?.dataset.treeKind as 'group' | 'action' | undefined
+        const invalid = !id || id === item.id || hit?.dataset.treeBuiltin === 'true' || (item.kind === 'group' && kind === 'group' && descendsFrom(groups, id, item.id))
+        target = invalid || !kind ? null : { id: id!, kind }
+      },
+      onend: (e, overGraph) => {
+        const drop = target
+        dragging = null
+        target = null
+        if (item.action && ongraph && overGraph) {
+          ongraph(item.action, e.clientX, e.clientY)
+          return
+        }
+        if (!drop || fixed) return
+        if (drop.kind === 'group') onmove(item, drop.id, null)
+        else {
+          const action = actions.find((a) => a.id === drop.id)
+          onmove(item, action?.group_id ?? null, drop.id)
+        }
       }
-      if (!drop || fixed) return
-      if (drop.kind === 'group') onmove(item, drop.id, null)
-      else {
-        const action = actions.find((a) => a.id === drop.id)
-        onmove(item, action?.group_id ?? null, drop.id)
-      }
-    }
-    window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', up)
+    })
   }
 </script>
 

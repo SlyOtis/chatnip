@@ -308,6 +308,41 @@ async fn a_new_action_is_built_from_the_picker_by_click_and_by_drag_and_saved() 
 }
 
 #[tokio::test]
+async fn a_built_in_row_drags_into_the_open_graph_and_a_click_still_selects_it() {
+    let app = App::fresh().await;
+    app.goto("/main/actions").await;
+    let target = mine(&app, "Archive newsletters").await;
+    let done = builtin(&app, "builtin:done").await;
+    let row = format!("{} [data-tree-row=\"{}\"]", tid("actions-tree-builtin"), id_of(&done));
+    app.see(&row).await;
+    assert_eq!(app.attr(&row, "data-tree-builtin").await.as_deref(), Some("true"));
+
+    app.click(&row).await;
+    shown(&app, &done).await;
+    assert_eq!(current_id(&app).await, id_of(&done));
+    assert_eq!(app.attr(&row, "aria-selected").await.as_deref(), Some("true"));
+
+    open(&app, &target).await;
+    app.see(".action-graph").await;
+    let before = nodes(&app).await;
+    let script = r#"
+        const item = document.querySelector(arguments[0]);
+        const graph = document.querySelector('.action-graph').getBoundingClientRect();
+        const start = item.getBoundingClientRect();
+        const p = (x, y, buttons) => ({ bubbles: true, cancelable: true, button: 0, buttons, clientX: x, clientY: y, pointerId: 1, isPrimary: true });
+        item.dispatchEvent(new PointerEvent('pointerdown', p(start.left + 8, start.top + 8, 1)));
+        window.dispatchEvent(new PointerEvent('pointermove', p(start.left + 40, start.top + 40, 1)));
+        const x = graph.left + graph.width * 0.7;
+        const y = graph.top + graph.height * 0.75;
+        window.dispatchEvent(new PointerEvent('pointermove', p(x, y, 1)));
+        window.dispatchEvent(new PointerEvent('pointerup', p(x, y, 0)));
+    "#;
+    app.js_with(script, vec![json!(row)]).await;
+    app.wait("the dragged built in to land", &format!("document.querySelectorAll('.action-graph .svelte-flow__node').length === {}", before + 1)).await;
+    assert_eq!(current_id(&app).await, id_of(&target));
+}
+
+#[tokio::test]
 async fn wiring_rules_refuse_bad_connections_in_the_graph_and_in_the_check() {
     let app = App::fresh().await;
     app.goto("/main/actions").await;

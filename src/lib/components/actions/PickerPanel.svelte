@@ -1,5 +1,6 @@
 <script lang="ts">
   import { portal } from '$lib/popover'
+  import { pointerDrag } from '$lib/drag'
   import Icon from '@iconify/svelte'
   import type { ActionCatalogEntry, ActionGroup } from '$lib/tauri/types'
   import { groupName, nestable, tree } from '$lib/actions'
@@ -19,7 +20,6 @@
   let query = $state('')
   let collapsed = $state(new Set<string>(JSON.parse(localStorage.getItem(STORE) ?? '[]')))
   let ghost = $state<{ item: ActionCatalogEntry; x: number; y: number } | null>(null)
-  let start: { x: number; y: number } | null = null
 
   const items = $derived(tree(groups, actions.filter((a) => a.id !== exclude && nestable(a)), collapsed, query))
 
@@ -32,24 +32,15 @@
   }
 
   function down(event: PointerEvent, item: ActionCatalogEntry) {
-    if (event.button !== 0) return
-    start = { x: event.clientX, y: event.clientY }
-    const move = (e: PointerEvent) => {
-      if (!start) return
-      if (!ghost && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 6) return
-      ghost = { item, x: e.clientX, y: e.clientY }
-    }
-    const up = (e: PointerEvent) => {
-      window.removeEventListener('pointermove', move)
-      window.removeEventListener('pointerup', up)
-      const dragged = ghost
-      ghost = null
-      start = null
-      if (!dragged) return
-      if (document.elementFromPoint(e.clientX, e.clientY)?.closest('.action-graph')) ondrop(item, e.clientX, e.clientY)
-    }
-    window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', up)
+    pointerDrag(event, {
+      onmove: (e) => {
+        ghost = { item, x: e.clientX, y: e.clientY }
+      },
+      onend: (e, overGraph) => {
+        ghost = null
+        if (overGraph) ondrop(item, e.clientX, e.clientY)
+      }
+    })
   }
 </script>
 
