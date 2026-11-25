@@ -2,7 +2,6 @@ import type { Dictionary } from '../types'
 
 export default {
   'stats.title': 'Statistics',
-  'stats.synthetic': 'synthetic data',
   'stats.counting': 'counting …',
   'stats.nothingInRange': 'Nothing in this range.',
   'stats.localOnly': 'Counted from the local database only; nothing leaves this machine.',

@@ -3,7 +3,6 @@ import type en from '../en/stats'
 
 export default {
   'stats.title': 'Statistikk',
-  'stats.synthetic': 'syntetiske data',
   'stats.counting': 'teller …',
   'stats.nothingInRange': 'Ingenting i denne perioden.',
   'stats.localOnly': 'Talt opp bare fra den lokale databasen; ingenting forlater denne maskinen.',

@@ -3,6 +3,7 @@
   import {  } from '$lib/tauri/conversations'
   import { onMount } from 'svelte'
   import Icon from '@iconify/svelte'
+  import { Button } from '$lib/components/ui'
   import { goto } from '$app/navigation'
   import { api } from '$lib/tauri'
   import type { Stats } from '$lib/tauri/types'
@@ -29,7 +30,6 @@
     compact,
     conversationTypeLabel,
     deltaLabel,
-    demoStats,
     diff,
     fastestWeekday,
     fileLabel,
@@ -61,7 +61,7 @@
   let range = $state<Range>(presetRange('30d'))
   let stats = $state<Stats | null>(null)
   let previous = $state<Stats | null>(null)
-  let synthetic = $state(false)
+  let failure = $state<string | null>(null)
   let loading = $state(true)
   let mode = $state<CompareMode>('off')
   let left = $state<string | null>(null)
@@ -72,35 +72,38 @@
     openDialog('stats-sender', { person_id: id, range }, { width: 832, height: 640, label: personStat(id)?.name ?? t('stats.sender.fallback') })
   }
 
-  async function fetch(r: Range, filters: Parameters<typeof rangeInput>[1] = {}): Promise<{ stats: Stats; synthetic: boolean }> {
-    try {
-      return { stats: await api.getStats(rangeInput(r, filters)), synthetic: false }
-    } catch {
-      return { stats: demoStats(r), synthetic: true }
-    }
+  function fetch(r: Range, filters: Parameters<typeof rangeInput>[1] = {}): Promise<Stats> {
+    return api.getStats(rangeInput(r, filters))
   }
 
   async function load() {
     loading = true
-    const main = await fetch(range)
-    stats = main.stats
-    synthetic = main.synthetic
-    const prev = await fetch(previousRange(range))
-    previous = prev.stats
-    await loadCompare()
-    loading = false
+    failure = null
+    try {
+      stats = await fetch(range)
+      previous = await fetch(previousRange(range))
+      await loadCompare()
+    } catch (error) {
+      failure = String(error)
+    } finally {
+      loading = false
+    }
   }
 
   async function loadCompare() {
-    if (mode === 'people' && left && right) {
-      leftStats = (await fetch(range, { person_ids: [left] })).stats
-      rightStats = (await fetch(range, { person_ids: [right] })).stats
-    } else if (mode === 'periods') {
-      leftStats = stats
-      rightStats = previous
-    } else {
-      leftStats = null
-      rightStats = null
+    try {
+      if (mode === 'people' && left && right) {
+        leftStats = await fetch(range, { person_ids: [left] })
+        rightStats = await fetch(range, { person_ids: [right] })
+      } else if (mode === 'periods') {
+        leftStats = stats
+        rightStats = previous
+      } else {
+        leftStats = null
+        rightStats = null
+      }
+    } catch (error) {
+      failure = String(error)
     }
   }
 
@@ -196,16 +199,19 @@
   <header class="flex h-12 shrink-0 items-center gap-3 border-b border-line px-5 pt-1">
     <h1 class="text-[15px] font-semibold tracking-tight text-ink">{t('stats.title')}</h1>
     <span data-testid="stats-range" data-start={range.start} data-end={range.end} class="font-mono text-[11px] text-ink-3">{t('stats.header.range', { start: range.start, end: range.end, period: t('common.days', { count: days }) })}</span>
-    {#if synthetic}
-      <span data-testid="stats-synthetic" class="font-mono text-[11px] text-signal">{t('stats.synthetic')}</span>
-    {/if}
     <div class="ml-auto">
       <RangePicker {range} onchange={setRange} />
     </div>
   </header>
 
   <div class="board min-h-0 flex-1 overflow-y-auto">
-    {#if !stats || !lead || !a}
+    {#if failure}
+      <div data-testid="stats-failure" class="flex h-full flex-col items-center justify-center gap-2 px-8 text-center">
+        <Icon icon="lucide:circle-alert" class="text-[32px] text-error-500" />
+        <p class="selectable text-[13px] text-ink-2">{failure}</p>
+        <Button variant="primary" onclick={load}>{t('common.retry')}</Button>
+      </div>
+    {:else if !stats || !lead || !a}
       <div data-testid="stats-counting" class="flex h-full items-center justify-center font-mono text-[11px] text-ink-3">{t('stats.counting')}</div>
     {:else}
       <div data-testid="stats-sheet" data-loading={loading} data-mode={mode} class="sheet {loading ? 'opacity-60' : ''} transition-opacity">
