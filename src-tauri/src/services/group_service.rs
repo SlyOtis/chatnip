@@ -32,6 +32,10 @@ pub fn build(query: &GroupQuery, profile_id: &str) -> Built {
         let marks: Vec<String> = query.connection_ids.iter().map(|p| bind(p, &mut binds)).collect();
         clauses.push(format!("EXISTS (SELECT 1 FROM conversation_provider cp WHERE cp.conversation_id = c.id AND cp.provider_id IN ({}))", marks.join(", ")));
     }
+    if !query.conversation_ids.is_empty() {
+        let marks: Vec<String> = query.conversation_ids.iter().map(|p| bind(p, &mut binds)).collect();
+        clauses.push(format!("c.id IN ({})", marks.join(", ")));
+    }
     if !query.types.is_empty() {
         let marks: Vec<String> = query.types.iter().map(|t| bind(t, &mut binds)).collect();
         clauses.push(format!("c.type IN ({})", marks.join(", ")));
@@ -458,6 +462,45 @@ mod tests {
         let recent = evaluate(&pool, &profile, &GroupQuery { from: Some((Utc::now() - Duration::days(3)).to_rfc3339()), ..Default::default() }).await.unwrap();
         assert_eq!(recent, vec![ids[0].clone()]);
         assert!(evaluate(&pool, &profile, &GroupQuery { regex: Some("(".to_string()), ..Default::default() }).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn query_scoped_to_chats_returns_only_those_chats() {
+        let pool = test_pool().await;
+        let (profile, _microsoft, _slack, ids) = seed(&pool).await;
+        let scoped = |conversation_ids: Vec<String>, types: Vec<String>| GroupQuery { conversation_ids, types, ..Default::default() };
+        let one = evaluate(&pool, &profile, &scoped(vec![ids[1].clone()], vec![])).await.unwrap();
+        assert_eq!(one, vec![ids[1].clone()]);
+        let two = evaluate(&pool, &profile, &scoped(vec![ids[0].clone(), ids[2].clone()], vec![])).await.unwrap();
+        assert_eq!(two, vec![ids[0].clone(), ids[2].clone()]);
+        let unknown = evaluate(&pool, &profile, &scoped(vec![Uuid::new_v4().to_string()], vec![])).await.unwrap();
+        assert!(unknown.is_empty());
+        let narrowed = evaluate(&pool, &profile, &scoped(vec![ids[0].clone(), ids[1].clone()], vec!["email".to_string()])).await.unwrap();
+        assert_eq!(narrowed, vec![ids[1].clone()]);
+        let disjoint = evaluate(&pool, &profile, &scoped(vec![ids[0].clone()], vec!["email".to_string()])).await.unwrap();
+        assert!(disjoint.is_empty());
+    }
+
+    #[tokio::test]
+    async fn sql_and_in_memory_agree_on_chat_scope() {
+        use crate::models::group::QueryFacts;
+        use std::collections::HashSet;
+        let pool = test_pool().await;
+        let (profile, _microsoft, _slack, ids) = seed(&pool).await;
+        let queries = [
+            vec![],
+            vec![ids[0].clone()],
+            vec![ids[1].clone(), ids[2].clone()],
+            vec![ids[0].clone(), ids[1].clone(), ids[2].clone()],
+            vec![Uuid::new_v4().to_string()],
+            vec![ids[2].clone(), Uuid::new_v4().to_string()],
+        ];
+        for conversation_ids in queries {
+            let query = GroupQuery { conversation_ids, ..Default::default() };
+            let admitted: HashSet<String> = ids.iter().filter(|id| query.admits(&QueryFacts { conversation_id: (*id).clone(), ..Default::default() })).cloned().collect();
+            let evaluated: HashSet<String> = evaluate(&pool, &profile, &query).await.unwrap().into_iter().collect();
+            assert_eq!(admitted, evaluated, "conversation_ids {:?}", query.conversation_ids);
+        }
     }
 
     #[tokio::test]
