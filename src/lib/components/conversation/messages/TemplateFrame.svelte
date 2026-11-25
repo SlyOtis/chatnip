@@ -25,13 +25,15 @@
     return Object.fromEntries(THEME_TOKENS.map((token) => [token, style.getPropertyValue(token).trim()]).filter(([, value]) => value))
   }
 
+  const theme = $derived(props.theme)
+
   $effect(() => {
     const current = source
-    const theme = props.theme
+    const pending = theme
     let cancelled = false
     ready = false
     compileTemplate(current).then((compiled) => {
-      if (cancelled || theme !== props.theme) return
+      if (cancelled || pending !== theme) return
       if (!compiled.ok) {
         srcdoc = ''
         oncompiled?.(compiled.diagnostics)

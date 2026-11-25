@@ -773,6 +773,11 @@ async fn the_layouts_editor_has_one_tab_strip_a_kind_picker_and_a_panel_that_clo
     app.goto(&href("layouts")).await;
     app.see(&tid("template-header")).await;
     assert_eq!(app.count(&format!("{} {}", tid("template-header"), tid("template-tabs"))).await, 1);
+    assert_eq!(app.attr(&format!("{} [aria-checked=\"true\"]", tid("template-tabs")), "data-value").await.as_deref(), Some("both"));
+    app.see(&tid("template-code")).await;
+    app.see(&tid("template-preview")).await;
+    assert!(app.check(&format!("(() => {{ const code = document.querySelector({}).getBoundingClientRect(); const preview = document.querySelector({}).getBoundingClientRect(); return code.height > 0 && preview.height > 0 && preview.top < code.top; }})()", js_string(&tid("template-code")), js_string(&tid("template-preview")))).await, "the preview is not above the code");
+    assert_eq!(app.count(&format!("{} {}", tid("template-header"), tid("template-example"))).await, 1);
     assert_eq!(app.attr(&tid("layouts-kind"), "data-value").await.as_deref(), Some("chat"));
     app.click(&tid("layouts-kind")).await;
     app.click("[role=\"menu\"] [role=\"menuitem\"]:nth-child(2)").await;
