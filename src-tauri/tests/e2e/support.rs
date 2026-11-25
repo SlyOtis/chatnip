@@ -398,6 +398,7 @@ impl App {
     }
 
     pub async fn check(&self, expression: &str) -> bool {
+        self.settle().await;
         let script = format!("try {{ return !!({}) }} catch (e) {{ return false }}", expression);
         self.client.execute(&script, vec![]).await.map(|v| v.as_bool().unwrap_or(false)).unwrap_or(false)
     }

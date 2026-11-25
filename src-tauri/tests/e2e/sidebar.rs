@@ -270,6 +270,7 @@ async fn the_group_dialog_moves_nests_and_deletes() {
 
     edit_group(&app, &topics_id).await;
     app.click(&tid("group-editor-new-group")).await;
+    app.see(&format!("{}[data-parent=\"{}\"]", tid("group-editor-parent-open"), topics_id)).await;
     app.wait("a new group dialog", &format!("document.querySelector({}).value === ''", js_string(&tid("group-editor-name")))).await;
     app.type_into(&tid("group-editor-name"), "Nested E2E").await;
     app.wait("Topics as the parent", &format!("document.querySelector('{}').getAttribute('data-parent') === '{}'", tid("group-editor-parent-open"), topics_id)).await;
