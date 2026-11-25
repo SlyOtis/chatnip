@@ -1299,7 +1299,7 @@ impl Conversation {
                                 pool,
                                 user_id.clone(),
                                 provider.id.clone(),
-                                api_member.id.clone(),
+                                &api_member,
                             ).await;
                             
                             if !self.members.iter().any(|m| m.id == user_id) {

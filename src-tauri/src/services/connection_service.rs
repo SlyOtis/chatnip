@@ -324,7 +324,7 @@ pub async fn complete_auth(app: &AppHandle, pool: &Pool<Sqlite>, provider_type: 
 
     if let Some(user) = &identity.user {
         let user_id = User::upsert_from_response(pool, user).await?;
-        ProviderUser::create_or_update(pool, user_id.clone(), provider_id.clone(), user.id.clone()).await?;
+        ProviderUser::create_or_update(pool, user_id.clone(), provider_id.clone(), user).await?;
         sqlx::query("UPDATE provider SET user_external_id = ?1 WHERE id = ?2")
             .bind(&user.id)
             .bind(&provider_id)

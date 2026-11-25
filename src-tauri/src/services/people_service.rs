@@ -1085,7 +1085,7 @@ mod tests {
             ..Default::default()
         };
         let user_id = crate::models::User::upsert_from_response(pool, &user).await.unwrap();
-        crate::models::ProviderUser::create_or_update(pool, user_id.clone(), provider_id.to_string(), external.to_string()).await.unwrap();
+        crate::models::ProviderUser::create_or_update(pool, user_id.clone(), provider_id.to_string(), &user).await.unwrap();
         user_id
     }
 

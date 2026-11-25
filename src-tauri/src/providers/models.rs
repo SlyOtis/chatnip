@@ -429,7 +429,7 @@ impl Provider {
                 Ok(people) => {
                     for person in people.iter().filter(|p| !p.id.is_empty()) {
                         let user_id = crate::models::user::User::upsert_from_response(pool, person).await?;
-                        let _ = crate::models::user::ProviderUser::create_or_update(pool, user_id, self.id.clone(), person.id.clone()).await;
+                        let _ = crate::models::user::ProviderUser::create_or_update(pool, user_id, self.id.clone(), person).await;
                     }
                     self.clone().put_cursors(pool, &HashMap::from([(CURSOR_DIRECTORY.to_string(), Utc::now().to_rfc3339())])).await?;
                 }
@@ -655,7 +655,7 @@ impl Provider {
                     pool,
                     user_id.clone(),
                     self.id.clone(),
-                    member.id.clone(),
+                    &member,
                 ).await;
                 sqlx::query("INSERT OR IGNORE INTO conversation_member (id, conversation_id, user_id, role, added_at) VALUES (?1, ?2, ?3, 'member', ?4)")
                     .bind(Uuid::new_v4().to_string())
@@ -1290,7 +1290,7 @@ async fn save_messages_to_db(
                 pool,
                 user_id.clone(),
                 provider_id.to_string(),
-                message.sender.id.clone(), // This is the external provider ID
+                &message.sender,
             ).await;
             
             let recipients = |people: &Vec<crate::providers::traits::ResponseUser>| -> String {
@@ -1735,6 +1735,19 @@ mod tests {
         let labels: String = sqlx::query_scalar("SELECT json_extract(metadata, '$.labels') FROM message WHERE provider_id = ?1 AND external_id = 'm2'").bind(&provider_id).fetch_one(&pool).await.unwrap();
         assert_eq!(labels, "[\"Viktig\"]");
         assert_eq!(Provider::load_from_db(&pool, &provider_id).await.unwrap().cursors().get("fake").map(String::as_str), Some("2"));
+    }
+
+    #[tokio::test]
+    async fn a_directory_sync_leaves_the_provider_user_with_name_and_email() {
+        let pool = test_pool().await;
+        let profile_id = test_profile(&pool).await;
+        let provider_id = test_provider(&pool, &profile_id, "mock").await;
+        let fake = Arc::new(Fake { provider: Provider::load_from_db(&pool, &provider_id).await.unwrap(), round: std::sync::Mutex::new(0), complete: false, fetched: std::sync::atomic::AtomicU32::new(0), none: false, asked: std::sync::Mutex::new(Vec::new()), listed: Vec::new(), listing_since: std::sync::Mutex::new(None), conversation_metadata: HashMap::new() });
+        Provider::load_from_db(&pool, &provider_id).await.unwrap().ingest(&pool, None, fake).await.unwrap();
+        let (display_name, email, avatar_url): (Option<String>, Option<String>, Option<String>) = sqlx::query_as("SELECT display_name, email, avatar_url FROM provider_user WHERE provider_id = ?1 AND external_id = 'U0OLA'").bind(&provider_id).fetch_one(&pool).await.unwrap();
+        assert_eq!(display_name.as_deref(), Some("Ola"));
+        assert_eq!(email.as_deref(), Some("ola@northwind.example"));
+        assert_eq!(avatar_url.as_deref(), Some("https://avatars.slack-edge.com/ola.png"));
     }
 
     async fn ingest_with_conversation_metadata(pool: &Pool<Sqlite>, provider_id: &str, metadata: serde_json::Value) {

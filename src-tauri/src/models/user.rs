@@ -411,13 +411,46 @@ impl ProviderUser {
         pool: &Pool<Sqlite>,
         user_id: String,
         provider_id: String,
-        external_id: String,
+        person: &crate::providers::traits::ResponseUser,
     ) -> Result<Self, String> {
-        // Check if provider_user already exists
-        if let Some(existing) = Self::find_by_external_id(pool, &provider_id, &external_id).await? {
-            Ok(existing)
+        if let Some(existing) = Self::find_by_external_id(pool, &provider_id, &person.id).await? {
+            let now = chrono::Utc::now().to_rfc3339();
+            sqlx::query(
+                r#"UPDATE provider_user SET
+                    email = COALESCE(?1, email),
+                    phone = COALESCE(?2, phone),
+                    display_name = COALESCE(?3, display_name),
+                    first_name = COALESCE(?4, first_name),
+                    last_name = COALESCE(?5, last_name),
+                    avatar_url = COALESCE(?6, avatar_url),
+                    job_title = COALESCE(?7, job_title),
+                    department = COALESCE(?8, department),
+                    company = COALESCE(?9, company),
+                    office_location = COALESCE(?10, office_location),
+                    last_synced = ?11,
+                    updated_at = ?11
+                WHERE id = ?12"#,
+            )
+            .bind(&person.email)
+            .bind(&person.phone)
+            .bind(&person.display_name)
+            .bind(&person.first_name)
+            .bind(&person.last_name)
+            .bind(&person.avatar_url)
+            .bind(&person.job_title)
+            .bind(&person.department)
+            .bind(&person.company)
+            .bind(&person.office_location)
+            .bind(&now)
+            .bind(&existing.id)
+            .execute(pool)
+            .await
+            .map_err(|e| format!("Failed to update provider_user: {}", e))?;
+            Self::find_by_external_id(pool, &provider_id, &person.id)
+                .await?
+                .ok_or_else(|| "Failed to read provider_user".to_string())
         } else {
-            Self::create(pool, user_id, provider_id, external_id).await
+            Self::create(pool, user_id, provider_id, person).await
         }
     }
 
@@ -446,25 +479,25 @@ impl ProviderUser {
         pool: &Pool<Sqlite>,
         user_id: String,
         provider_id: String,
-        external_id: String,
+        person: &crate::providers::traits::ResponseUser,
     ) -> Result<Self, String> {
         let now = chrono::Utc::now().to_rfc3339();
         let provider_user = Self {
             id: Uuid::new_v4().to_string(),
             user_id,
             provider_id,
-            external_id,
-            email: None,
-            phone: None,
-            display_name: None,
-            first_name: None,
-            last_name: None,
-            avatar_url: None,
+            external_id: person.id.clone(),
+            email: person.email.clone(),
+            phone: person.phone.clone(),
+            display_name: person.display_name.clone(),
+            first_name: person.first_name.clone(),
+            last_name: person.last_name.clone(),
+            avatar_url: person.avatar_url.clone(),
             avatar_data: None,
-            job_title: None,
-            department: None,
-            company: None,
-            office_location: None,
+            job_title: person.job_title.clone(),
+            department: person.department.clone(),
+            company: person.company.clone(),
+            office_location: person.office_location.clone(),
             theme_color: None,
             details: None,
             first_seen: now.clone(),
@@ -574,9 +607,84 @@ mod tests {
     use super::*;
     use crate::test_helpers::*;
 
+    fn person(external: &str) -> crate::providers::traits::ResponseUser {
+        crate::providers::traits::ResponseUser { id: external.to_string(), ..Default::default() }
+    }
+
     async fn own(pool: &Pool<Sqlite>, provider_id: &str, user_id: &str, external: &str, column: &str) {
-        ProviderUser::create_or_update(pool, user_id.to_string(), provider_id.to_string(), external.to_string()).await.unwrap();
+        ProviderUser::create_or_update(pool, user_id.to_string(), provider_id.to_string(), &person(external)).await.unwrap();
         sqlx::query(&format!("UPDATE provider SET {} = ?1 WHERE id = ?2", column)).bind(external).bind(provider_id).execute(pool).await.unwrap();
+    }
+
+    fn full_person(external: &str) -> crate::providers::traits::ResponseUser {
+        crate::providers::traits::ResponseUser {
+            id: external.to_string(),
+            email: Some("ola@northwind.example".into()),
+            phone: Some("+4711111111".into()),
+            display_name: Some("Ola Nordmann".into()),
+            first_name: Some("Ola".into()),
+            last_name: Some("Nordmann".into()),
+            avatar_url: Some("https://x.example/ola.png".into()),
+            job_title: Some("Engineer".into()),
+            department: Some("Platform".into()),
+            company: Some("Northwind".into()),
+            office_location: Some("Oslo".into()),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_row_from_before_the_columns_gets_them_and_keeps_what_it_held() {
+        let pool = test_pool().await;
+        let profile = test_profile(&pool).await;
+        let teams = test_provider(&pool, &profile, "microsoft").await;
+        let ola = test_user(&pool, "ola@northwind.example", "Ola").await;
+        sqlx::query("INSERT INTO provider_user (id, user_id, provider_id, external_id, avatar_data, details, first_seen, last_synced) VALUES ('pu-old', ?1, ?2, 'aad-ola', 'AVATAR-SENTINEL', '{\"sentinel\":true}', '2020-01-01T00:00:00+00:00', '2020-01-01T00:00:00+00:00')")
+            .bind(&ola).bind(&teams).execute(&pool).await.unwrap();
+
+        let updated = ProviderUser::create_or_update(&pool, ola.clone(), teams.clone(), &full_person("aad-ola")).await.unwrap();
+        assert_eq!(updated.id, "pu-old");
+        assert_eq!(updated.email.as_deref(), Some("ola@northwind.example"));
+        assert_eq!(updated.phone.as_deref(), Some("+4711111111"));
+        assert_eq!(updated.display_name.as_deref(), Some("Ola Nordmann"));
+        assert_eq!(updated.first_name.as_deref(), Some("Ola"));
+        assert_eq!(updated.last_name.as_deref(), Some("Nordmann"));
+        assert_eq!(updated.avatar_url.as_deref(), Some("https://x.example/ola.png"));
+        assert_eq!(updated.job_title.as_deref(), Some("Engineer"));
+        assert_eq!(updated.department.as_deref(), Some("Platform"));
+        assert_eq!(updated.company.as_deref(), Some("Northwind"));
+        assert_eq!(updated.office_location.as_deref(), Some("Oslo"));
+        assert_eq!(updated.avatar_data.as_deref(), Some("AVATAR-SENTINEL"));
+        assert_eq!(updated.details, Some(serde_json::json!({ "sentinel": true })));
+        assert_eq!(updated.first_seen, "2020-01-01T00:00:00+00:00");
+        assert_ne!(updated.last_synced, "2020-01-01T00:00:00+00:00");
+
+        let again = ProviderUser::create_or_update(&pool, ola.clone(), teams.clone(), &person("aad-ola")).await.unwrap();
+        assert_eq!(again.id, "pu-old");
+        assert_eq!(again.email.as_deref(), Some("ola@northwind.example"));
+        assert_eq!(again.display_name.as_deref(), Some("Ola Nordmann"));
+        assert_eq!(again.office_location.as_deref(), Some("Oslo"));
+        assert_eq!(again.avatar_data.as_deref(), Some("AVATAR-SENTINEL"));
+        assert_eq!(again.details, Some(serde_json::json!({ "sentinel": true })));
+        let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM provider_user WHERE provider_id = ?1").bind(&teams).fetch_one(&pool).await.unwrap();
+        assert_eq!(rows, 1);
+    }
+
+    #[tokio::test]
+    async fn an_unknown_external_id_creates_the_row_with_its_columns() {
+        let pool = test_pool().await;
+        let profile = test_profile(&pool).await;
+        let teams = test_provider(&pool, &profile, "microsoft").await;
+        let ola = test_user(&pool, "ola@northwind.example", "Ola").await;
+        let created = ProviderUser::create_or_update(&pool, ola.clone(), teams.clone(), &full_person("aad-new")).await.unwrap();
+        assert_eq!(created.user_id, ola);
+        assert_eq!(created.external_id, "aad-new");
+        assert_eq!(created.email.as_deref(), Some("ola@northwind.example"));
+        assert_eq!(created.display_name.as_deref(), Some("Ola Nordmann"));
+        assert_eq!(created.job_title.as_deref(), Some("Engineer"));
+        assert_eq!(created.office_location.as_deref(), Some("Oslo"));
+        let stored = ProviderUser::find_by_external_id(&pool, &teams, "aad-new").await.unwrap().unwrap();
+        assert_eq!(stored.display_name.as_deref(), Some("Ola Nordmann"));
+        assert_eq!(stored.avatar_url.as_deref(), Some("https://x.example/ola.png"));
     }
 
     async fn link(pool: &Pool<Sqlite>, conversation_id: &str, provider_id: &str, primary: bool) {
@@ -601,7 +709,7 @@ mod tests {
         own(&pool, &teams, &work, "aad-milo", "user_external_id").await;
         own(&pool, &slack, &chat, "U123", "user_external_id").await;
         let colleague = test_user(&pool, "ola@northwind.example", "Ola").await;
-        ProviderUser::create_or_update(&pool, colleague.clone(), teams.clone(), "aad-ola".to_string()).await.unwrap();
+        ProviderUser::create_or_update(&pool, colleague.clone(), teams.clone(), &person("aad-ola")).await.unwrap();
 
         let on_teams = Account::get(&pool, &teams).await.unwrap().unwrap();
         assert_eq!(on_teams.user_id, work);
@@ -625,7 +733,7 @@ mod tests {
         let tenant = test_provider(&pool, &profile, "microsoft").await;
         let me = test_user(&pool, "milo@northwind.example", "Milo").await;
         own(&pool, &mock, &me, "mock-teams-me", "external_id").await;
-        ProviderUser::create_or_update(&pool, me.clone(), tenant.clone(), "aad-milo".to_string()).await.unwrap();
+        ProviderUser::create_or_update(&pool, me.clone(), tenant.clone(), &person("aad-milo")).await.unwrap();
         sqlx::query("UPDATE provider SET external_id = 'tenant-id' WHERE id = ?1").bind(&tenant).execute(&pool).await.unwrap();
         assert_eq!(Account::get(&pool, &mock).await.unwrap().unwrap().user_id, me);
         assert!(Account::get(&pool, &tenant).await.unwrap().is_none());
