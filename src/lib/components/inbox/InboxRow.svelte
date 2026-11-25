@@ -99,7 +99,7 @@
             {:else}
               <IconButton testid="inbox-row-done" size="sm" icon={done ? 'lucide:archive-restore' : 'lucide:check'} label={done ? t('inbox.moveToInbox') : t('inbox.view.done')} keys="E" onclick={(e) => { e.stopPropagation(); ondone() }} />
               <IconButton testid="inbox-row-snooze" size="sm" icon="lucide:clock" label={t('inbox.snooze')} keys="H" onclick={(e) => { e.stopPropagation(); onsnooze() }} />
-              <IconButton testid="inbox-row-more" size="sm" icon="lucide:ellipsis" label={t('common.more')} keys="L" onclick={(e) => { e.stopPropagation(); onmore() }} />
+              <IconButton testid="inbox-row-more" size="sm" icon="lucide:ellipsis-vertical" label={t('common.more')} keys="L" onclick={(e) => { e.stopPropagation(); onmore() }} />
             {/if}
           </span>
         {:else}

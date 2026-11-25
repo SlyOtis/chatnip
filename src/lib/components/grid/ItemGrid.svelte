@@ -185,7 +185,7 @@
       </button>
     {/if}
     <button type="button" class="absolute right-1.5 top-1.5 flex size-5 items-center justify-center rounded-[0.375rem] text-[13px] text-ink-3 hover:text-ink {menuFor === item.id ? 'opacity-100' : 'opacity-0 group-hover/tile:opacity-100 focus-visible:opacity-100'}" aria-label={t('common.more')} onclick={(e) => openMenu(e, item)}>
-      <Icon icon="lucide:ellipsis" />
+      <Icon icon="lucide:ellipsis-vertical" />
     </button>
   </div>
 {/snippet}

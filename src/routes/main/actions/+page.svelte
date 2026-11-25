@@ -561,7 +561,7 @@
               <IconButton testid="action-duplicate-chat" icon="lucide:unplug" label={t('actions.attach.duplicateWithout')} onclick={duplicateForChat} />
             {/if}
             <IconButton testid="action-play" icon="lucide:play" label={t('actions.page.dryRun')} keys="⌘↵" busy={playBusy === ''} onclick={() => play(null)} />
-            <IconButton testid="action-more" icon="lucide:ellipsis" label={t('common.more')} keys="⌥⌘↵" onclick={() => editMock(null)} />
+            <IconButton testid="action-more" icon="lucide:ellipsis-vertical" label={t('common.more')} keys="⌥⌘↵" onclick={() => editMock(null)} />
           </span>
         </div>
       </header>

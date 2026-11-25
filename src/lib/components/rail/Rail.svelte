@@ -32,7 +32,6 @@
   const collapsed = $derived($profileSettingsStore?.navigation_collapsed ?? false)
   const path = $derived(page.url.pathname)
   const onInbox = $derived(path.startsWith('/main/conversation') || path.startsWith('/main/person') || path.startsWith('/main/merged') || path === '/main')
-  const onSettings = $derived(path.startsWith('/main/profile'))
   const openCases = $derived(activeCases($casesStore))
   const groupNodes = $derived(flattenTree(buildTree($groupsStore)))
   const labels = $derived($tagRecordsStore.filter((label) => label.kind === 'tag'))
@@ -327,7 +326,7 @@
     {/if}
     {#if target && !collapsed}
       <button type="button" class="hidden size-5 items-center justify-center rounded-[0.3rem] text-ink-3 hover:bg-paper-3 hover:text-ink group-hover/row:flex" data-testid="rail-more" onclick={(e) => openMenu(e, target)} aria-label={t('app.rail.moreFor', { name: targetName(target) })}>
-        <Icon icon="lucide:ellipsis" class="text-[13px]" />
+        <Icon icon="lucide:ellipsis-vertical" class="text-[13px]" />
       </button>
     {/if}
     {#if chevron && !collapsed}

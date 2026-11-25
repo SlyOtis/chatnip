@@ -65,5 +65,5 @@
   {#if oncollapse}
     <IconButton testid="message-collapse" icon="lucide:chevrons-down-up" label={t('conversation.actions.collapse')} keys="O" size="sm" onclick={oncollapse} />
   {/if}
-  <IconButton testid="message-more" icon="lucide:ellipsis" label={t('common.more')} size="sm" onclick={(e) => onmore(e)} />
+  <IconButton testid="message-more" icon="lucide:ellipsis-vertical" label={t('common.more')} size="sm" onclick={(e) => onmore(e)} />
 </span>

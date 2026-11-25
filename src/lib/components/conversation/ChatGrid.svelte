@@ -177,7 +177,7 @@
           {/if}
           <button type="button" data-testid="grid-tags" class="{control} {settings.tags ? 'text-accent' : ''}" aria-pressed={settings.tags} aria-label={settings.tags ? t('chats.grid.hideTags') : t('chats.grid.showTags')} onmouseenter={(e) => tip(e, settings.tags ? t('chats.grid.hideTags') : t('chats.grid.showTags'))} onclick={() => save({ tags: !settings.tags })}><Icon icon="lucide:tag" class="text-[14px]" /></button>
         </span>
-        <button type="button" data-testid="grid-more" class="{TOOLBAR.more} {control}" aria-haspopup="menu" aria-expanded={menu === 'more'} aria-label={t('common.more')} onmouseenter={(e) => tip(e, t('chats.grid.controls'))} onclick={(e) => toggleMenu('more', e)}><Icon icon="lucide:ellipsis" class="text-[14px]" /></button>
+        <button type="button" data-testid="grid-more" class="{TOOLBAR.more} {control}" aria-haspopup="menu" aria-expanded={menu === 'more'} aria-label={t('common.more')} onmouseenter={(e) => tip(e, t('chats.grid.controls'))} onclick={(e) => toggleMenu('more', e)}><Icon icon="lucide:ellipsis-vertical" class="text-[14px]" /></button>
       </div>
     </div>
   </div>

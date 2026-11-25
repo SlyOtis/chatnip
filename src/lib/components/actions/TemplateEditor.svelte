@@ -2,7 +2,7 @@
   import { untrack, type Snippet } from 'svelte'
   import { goto } from '$app/navigation'
   import Icon from '@iconify/svelte'
-  import { Button, IconButton, PaneGrid, Segmented, Select } from '$lib/components/ui'
+  import { Button, IconButton, PageHeader, PaneGrid, Segmented, Select } from '$lib/components/ui'
   import { api, messagesStore } from '$lib/tauri'
   import type { ActionDiagnostic, ActionRun } from '$lib/tauri/types'
   import { presented, inviteOf } from '$lib/messageKind'
@@ -143,6 +143,10 @@
   $effect(() => () => forgetTemplates())
 </script>
 
+{#snippet heading()}
+  <span class="min-w-0 truncate">{title}</span>
+{/snippet}
+
 {#snippet codeView()}
   <div class="h-full min-h-0 [&>div]:rounded-none">
     <CodeEditor label={t('actions.template.source')} language="svelte" value={proposal ? proposal.source : source} original={proposal?.original ?? null} readonly={!!proposal} {diagnostics} onchange={edit} />
@@ -167,30 +171,29 @@
 {/snippet}
 
 <div class="flex h-full min-h-0 flex-col" data-testid="template-editor">
-  <header class="grid shrink-0 grid-cols-[minmax(0,auto)_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 bg-paper-2 px-[clamp(0.75rem,1.5%,1.25rem)] py-3" data-testid="template-header">
-    <h2 class="col-start-1 row-start-1 flex min-w-0 items-center gap-2 text-[1.25rem] font-semibold leading-tight text-ink">
-      <span class="min-w-0 truncate">{title}</span>
-    </h2>
-    <div class="col-start-3 row-start-1 flex items-center gap-2 justify-self-end">
+  <PageHeader testid="template-header" title={heading}>
+    {#snippet actions()}
       <Button size="sm" variant="secondary" icon="lucide:play" busy={busy === 'dry'} testid="template-dry-run" onclick={dryRun}>{t('actions.page.dryRun')}</Button>
       <Button size="sm" icon="lucide:circle-check" busy={busy === 'check'} testid="template-check" onclick={check}>{t('actions.template.check')}</Button>
       {#if onclose}<IconButton size="sm" icon="lucide:x" label={t('actions.template.close')} onclick={onclose} />{/if}
-    </div>
-    {#if description}
-      <p class="col-span-full row-start-2 pb-1.5 text-[13px] leading-[1.4] text-ink-3">{description}</p>
-    {/if}
-    <div class="col-start-1 row-start-3 flex min-w-0 items-center gap-2">
+    {/snippet}
+    {#snippet centre()}
+      {#if description}
+        <p class="pb-1.5 text-[13px] leading-[1.4] text-ink-3">{description}</p>
+      {/if}
+    {/snippet}
+    {#snippet left()}
       <Segmented label={t('actions.template.editor')} testid="template-tabs" value={mode} options={[{ value: 'preview', label: t('actions.template.preview') }, { value: 'code', label: t('actions.inspector.code') }, { value: 'both', label: t('actions.template.both') }]} onchange={(v) => (mode = v as Mode)} />
       {@render picker?.()}
-    </div>
-    <div class="col-span-2 col-start-2 row-start-3 flex min-w-0 items-center justify-end gap-2">
+    {/snippet}
+    {#snippet right()}
       {#if mode !== 'code'}
         <IconButton size="sm" icon={theme === 'night' ? 'lucide:moon' : 'lucide:sun'} label={theme === 'night' ? t('actions.template.night') : t('actions.template.day')} testid="template-theme" onclick={() => (theme = theme === 'night' ? 'day' : 'night')} />
       {/if}
       <IconButton size="sm" icon="lucide:rotate-ccw" label={t('actions.picker.builtin')} testid="template-builtin" onclick={reset} />
       <IconButton size="sm" icon="lucide:sparkles" label={t('actions.template.assistant')} testid="template-assistant-toggle" active={assistantOpen} onclick={() => (assistantOpen = !assistantOpen)} />
-    </div>
-  </header>
+    {/snippet}
+  </PageHeader>
   {#if proposal}
     <div class="flex items-center gap-2 border-b border-line bg-accent-soft px-4 py-2 text-[13px] text-ink">
       <Icon icon="lucide:sparkles" />

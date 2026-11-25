@@ -376,7 +376,7 @@
               </button>
             {/if}
             <button type="button" data-testid="inbox-group-more" class="flex size-5 shrink-0 items-center justify-center rounded text-ink-3 hover:text-ink focus-visible:opacity-100 group-hover/section:opacity-100 {sectionMenu?.key === group.key ? 'opacity-100' : 'opacity-0'}" onclick={(e) => openSectionMenu(e, group.key)} title={t('inbox.groupMore', { name: groupLabel(group, $layoutSettings) })} aria-label={t('inbox.groupMore', { name: groupLabel(group, $layoutSettings) })} aria-haspopup="menu" aria-expanded={sectionMenu?.key === group.key}>
-              <Icon icon="lucide:ellipsis" class="text-[13px]" />
+              <Icon icon="lucide:ellipsis-vertical" class="text-[13px]" />
             </button>
             <button class="flex size-5 shrink-0 items-center justify-center rounded text-ink-3 hover:text-ink" onclick={() => toggleGroup(group.key)} aria-label={collapsed ? t('inbox.expandGroup', { name: groupLabel(group, $layoutSettings) }) : t('inbox.collapseGroup', { name: groupLabel(group, $layoutSettings) })}>
               <Icon icon={collapsed ? 'lucide:chevron-right' : 'lucide:chevron-down'} class="text-[13px]" />

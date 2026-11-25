@@ -1,10 +1,10 @@
 <script lang="ts">
   import { recentColours, rememberColour } from '$lib/tauri/tags'
-  import { onMount } from 'svelte'
+  import { onMount, type Snippet } from 'svelte'
   import { api } from '$lib/tauri'
   import type { ContentItem, Person } from '$lib/tauri/types'
   import { contentSrc, readFileAsBase64 } from '$lib/media'
-  import { Button, Segmented, Select, Switch } from '$lib/components/ui'
+  import { Button, Row, Segmented, Select, Switch } from '$lib/components/ui'
   import { conversationsStore, peopleStore } from '$lib/tauri'
   import { personOf } from '$lib/tauri/people'
   import { themeChoice, setThemeChoice, resolvedTheme, type ThemeChoice } from '$lib/theme-mode'
@@ -183,18 +183,38 @@
   ])
   const tile = 'relative aspect-square min-w-0 rounded-[0.5rem] shadow-[inset_0_0_0_1px_var(--line)] outline-none focus-visible:ring-2 focus-visible:ring-accent'
   const on = 'ring-2 ring-accent ring-offset-2 ring-offset-[var(--paper-2)]'
-  const grid = 'grid grid-cols-[repeat(auto-fill,minmax(1.75rem,1fr))] gap-1.5'
+  const grid = 'grid grid-cols-[repeat(auto-fill,minmax(2.25rem,1fr))] gap-2'
 </script>
 
+{#snippet line(label: string, id: string | undefined, control: Snippet)}
+  {#if scope}
+    <div {id} class="flex flex-col items-start gap-1.5 border-b border-line py-3">
+      <p class="text-[13px] text-ink-3">{label}</p>
+      {@render control()}
+    </div>
+  {:else}
+    <Row {id} {label}>{@render control()}</Row>
+  {/if}
+{/snippet}
+
+{#snippet themeControl()}
+  {#if scope}
+    <Segmented label={t('settings.appearance.theme')} size="sm" value={layer.theme ?? 'inherit'} options={overrides} onchange={(v) => patch({ theme: v as ThemeOverride })} />
+  {:else}
+    <Segmented label={t('settings.appearance.theme')} size="sm" value={$themeChoice} options={themes} onchange={(v) => setThemeChoice(v as ThemeChoice)} />
+  {/if}
+{/snippet}
+
+{#snippet presenceControl()}
+  <Segmented label={t('settings.appearance.presence')} size="sm" value={targetLayer.presence ?? (scope ? '' : effective.presence)} options={presences} onchange={(v) => patchTarget({ presence: v as Presence })} />
+{/snippet}
+
+{#snippet entryControl()}
+  <Segmented label={t('settings.appearance.entry')} size="sm" value={targetLayer.entry ?? (scope ? '' : effective.entry)} options={entries} onchange={(v) => patchTarget({ entry: v as Entry })} />
+{/snippet}
+
 <div class="flex flex-col">
-  <div id={scope ? undefined : 'appearance.theme'} class="border-b border-line py-3">
-    <p class="mb-2 text-[13px] text-ink-3">{t('settings.appearance.theme')}</p>
-    {#if scope}
-      <Segmented label={t('settings.appearance.theme')} size="sm" value={layer.theme ?? 'inherit'} options={overrides} onchange={(v) => patch({ theme: v as ThemeOverride })} />
-    {:else}
-      <Segmented label={t('settings.appearance.theme')} size="sm" value={$themeChoice} options={themes} onchange={(v) => setThemeChoice(v as ThemeChoice)} />
-    {/if}
-  </div>
+  {@render line(t('settings.appearance.theme'), scope ? undefined : 'appearance.theme', themeControl)}
 
   <div id={scope ? undefined : 'appearance.background'} class="border-b border-line py-3">
     <p class="mb-2 text-[13px] text-ink-3">{t('settings.appearance.background')}</p>
@@ -211,44 +231,48 @@
         <input type="color" class="absolute inset-0 cursor-pointer opacity-0" value={selected.kind === 'colour' ? selected.value : '#808080'} onchange={(e) => patch({ background: { kind: 'colour', value: e.currentTarget.value } })} />
       </label>
     </div>
-    <div class="mt-1.5 {grid}">
+    <div class="mt-2 {grid}">
       {#each GRADIENTS as preset (preset.key)}
         <button type="button" data-testid="appearance-background" data-key="gradient:{preset.key}" class="{tile} {same(selected, { kind: 'gradient', value: preset.key }) ? on : ''}" style:background={backgroundCss({ kind: 'gradient', value: preset.key })} title={presetName(preset)} aria-label={presetName(preset)} onclick={() => patch({ background: { kind: 'gradient', value: preset.key } })}></button>
       {/each}
       {#each ART as preset (preset.key)}
         <button type="button" data-testid="appearance-background" data-key="art:{preset.key}" class="{tile} {same(selected, { kind: 'art', value: preset.key }) ? on : ''}" style:background={backgroundCss({ kind: 'art', value: preset.key })} title={presetName(preset)} aria-label={presetName(preset)} onclick={() => patch({ background: { kind: 'art', value: preset.key } })}></button>
       {/each}
+      {#each images as image (image.id)}
+        <button type="button" class="{tile} {same(selected, { kind: 'image', src: contentSrc(image) }) ? on : ''}" style:background={backgroundCss({ kind: 'image', src: contentSrc(image) })} title={image.name} aria-label={image.name} onclick={() => patch({ background: { kind: 'image', src: contentSrc(image) } })}></button>
+      {/each}
+      <button type="button" class="{tile} col-span-2 flex aspect-auto items-center justify-center bg-paper-3 text-[12px] text-ink-3 hover:text-ink" disabled={busy} onclick={() => fileInput?.click()}>{busy ? '…' : t('common.upload')}</button>
+      <input bind:this={fileInput} type="file" accept="image/*" class="hidden" onchange={upload} />
     </div>
     <div class="mt-2 flex items-center gap-2 text-[12.5px] text-ink-3">
       <span>{t('settings.appearance.customGradient')}</span>
       <input type="color" aria-label={t('settings.appearance.gradientStart')} class="size-6 cursor-pointer rounded-[0.375rem] bg-transparent" value={customGradient.from} onchange={(e) => patch({ background: { kind: 'gradient', from: e.currentTarget.value, to: customGradient.to } })} />
       <input type="color" aria-label={t('settings.appearance.gradientEnd')} class="size-6 cursor-pointer rounded-[0.375rem] bg-transparent" value={customGradient.to} onchange={(e) => patch({ background: { kind: 'gradient', from: customGradient.from, to: e.currentTarget.value } })} />
     </div>
-    <div class="mt-2 grid grid-cols-[repeat(auto-fill,minmax(3.5rem,1fr))] gap-1.5">
-      {#each images as image (image.id)}
-        <button type="button" class="{tile} aspect-[4/3] {same(selected, { kind: 'image', src: contentSrc(image) }) ? on : ''}" style:background={backgroundCss({ kind: 'image', src: contentSrc(image) })} title={image.name} aria-label={image.name} onclick={() => patch({ background: { kind: 'image', src: contentSrc(image) } })}></button>
-      {/each}
-      <button type="button" class="{tile} flex aspect-[4/3] items-center justify-center bg-paper-3 text-[12px] text-ink-3 hover:text-ink" disabled={busy} onclick={() => fileInput?.click()}>{busy ? '…' : t('common.upload')}</button>
-      <input bind:this={fileInput} type="file" accept="image/*" class="hidden" onchange={upload} />
-    </div>
     {#if !scope && backgroundClass(selected)}
-      <div class="mt-3 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 text-[12.5px] text-ink-3">
-        <span>{t('settings.appearance.intensity')}</span>
-        <Segmented label={t('settings.appearance.intensity')} size="sm" value={effective.intensity} options={intensities} onchange={(v) => patch({ intensity: v as Intensity })} />
-        <span>{t('settings.appearance.motion')}</span>
-        <Segmented label={t('settings.appearance.motion')} size="sm" value={effective.motion} options={motions} onchange={(v) => patch({ motion: v as Motion })} />
+      <div class="mt-2">
+        <Row label={t('settings.appearance.intensity')}>
+          <Segmented label={t('settings.appearance.intensity')} size="sm" value={effective.intensity} options={intensities} onchange={(v) => patch({ intensity: v as Intensity })} />
+        </Row>
+        <Row label={t('settings.appearance.motion')}>
+          <Segmented label={t('settings.appearance.motion')} size="sm" value={effective.motion} options={motions} onchange={(v) => patch({ motion: v as Motion })} />
+        </Row>
       </div>
     {/if}
   </div>
 
   {#if !scope}
     <div id="appearance.avatars" class="border-b border-line py-3">
-      <p class="mb-2 text-[13px] text-ink-3">{t('settings.appearance.avatars')}</p>
-      <div class="flex flex-col gap-3">
+      <p class="mb-1 text-[13px] text-ink-3">{t('settings.appearance.avatars')}</p>
+      <Row label={t('settings.appearance.avatarForm')}>
         <Segmented label={t('settings.appearance.avatarForm')} size="sm" value={effective.avatarForm} options={forms} onchange={(v) => patch({ avatarForm: v as AvatarForm })} />
+      </Row>
+      <Row label={t('settings.appearance.avatarBorder')}>
         <Switch label={t('settings.appearance.avatarBorder')} checked={effective.avatarBorder} onchange={(on) => patch({ avatarBorder: on })} />
+      </Row>
+      <Row label={t('settings.appearance.avatarScale')}>
         <Segmented label={t('settings.appearance.avatarScale')} size="sm" value={effective.avatarScale} options={scales} onchange={(v) => patch({ avatarScale: v as AvatarScale })} />
-      </div>
+      </Row>
       <p class="mt-1.5 text-[12px] text-ink-3">{t('settings.appearance.avatarsHint')}</p>
     </div>
   {/if}
@@ -258,12 +282,8 @@
     {#if members.length}
       <Select size="sm" value={member} options={memberChoices} onchange={(v) => (member = v)} class="mb-3" />
     {/if}
-    <div class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 text-[12.5px] text-ink-3">
-      <span>{t('settings.appearance.presence')}</span>
-      <Segmented label={t('settings.appearance.presence')} size="sm" value={targetLayer.presence ?? (scope ? '' : effective.presence)} options={presences} onchange={(v) => patchTarget({ presence: v as Presence })} />
-      <span>{t('settings.appearance.entry')}</span>
-      <Segmented label={t('settings.appearance.entry')} size="sm" value={targetLayer.entry ?? (scope ? '' : effective.entry)} options={entries} onchange={(v) => patchTarget({ entry: v as Entry })} />
-    </div>
+    {@render line(t('settings.appearance.presence'), undefined, presenceControl)}
+    {@render line(t('settings.appearance.entry'), undefined, entryControl)}
     <p class="mt-1.5 text-[12px] text-ink-3">{scope ? t('settings.appearance.motionForHintScoped') : t('settings.appearance.motionForHint')}</p>
   </div>
 

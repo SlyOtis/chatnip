@@ -232,6 +232,7 @@ async fn upload_picks_files_without_a_native_dialog_and_stores_them() {
 async fn search_ranks_matches_and_bulk_actions_favourite_and_delete() {
     let app = App::fresh().await;
     open_content(&app).await;
+    app.click(&tid("content-search-toggle")).await;
     app.fill(&tid("content-search"), "parrot").await;
     app.see(&tid("content-matches")).await;
     let parrot = item(&app, "Party parrot").await;
