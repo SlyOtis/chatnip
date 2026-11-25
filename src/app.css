@@ -240,7 +240,10 @@ kbd {
   background: var(--line);
 }
 
-.pane-edge .sly-draggable-edge-root:hover,
+.pane-edge .sly-draggable-edge-root:hover {
+  background: var(--line-strong);
+}
+
 .pane-edge .sly-draggable-edge-root:active {
   background: var(--accent);
 }
