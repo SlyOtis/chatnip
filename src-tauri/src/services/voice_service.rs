@@ -10,7 +10,7 @@ use nnnoiseless::DenoiseState;
 use regex::Regex;
 use rubato::audioadapter_buffers::owned::InterleavedOwned;
 use rubato::{Fft, FixedSync, Resampler};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::{Pool, Sqlite};
 use std::collections::HashMap;
@@ -211,6 +211,15 @@ impl VoiceEvent {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VoiceLink {
+    pub name: String,
+    pub url: String,
+    pub cache: String,
+    pub size: String,
+    pub good_for: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct VoiceModel {
     pub setting: &'static str,
@@ -225,8 +234,9 @@ pub struct VoiceModel {
 pub struct VoiceChoice {
     pub name: String,
     pub url: String,
-    pub size: &'static str,
-    pub good_for: &'static str,
+    pub file: String,
+    pub size: String,
+    pub good_for: String,
     pub path: String,
     pub present: bool,
     pub selected: bool,
@@ -348,13 +358,33 @@ pub fn get_cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
     app.path().app_cache_dir().map(|dir| dir.join("whisper")).map_err(|e| format!("The cache folder is unknown: {}", e))
 }
 
-pub fn get_models(settings: &VoiceSettings, cache: &Path) -> Vec<VoiceModel> {
+pub async fn get_links(pool: &Pool<Sqlite>) -> Result<Vec<VoiceLink>, String> {
+    match AppSetting::get(pool, app_setting::VOICE_LINKS).await? {
+        Some(stored) if !stored.trim().is_empty() => serde_json::from_str(&stored).map_err(|e| format!("The speech model links could not be read: {}", e)),
+        _ => Ok(app_setting::WHISPER_SUGGESTIONS
+            .iter()
+            .map(|suggestion| VoiceLink {
+                name: suggestion.name.to_string(),
+                url: format!("https://huggingface.co/{}/resolve/main/{}", suggestion.repo, suggestion.file),
+                cache: suggestion.cache.to_string(),
+                size: suggestion.size.to_string(),
+                good_for: suggestion.good_for.to_string(),
+            })
+            .collect()),
+    }
+}
+
+pub fn get_cache_name(links: &[VoiceLink], url: &str) -> String {
+    links.iter().find(|link| link.url == url).map(|link| link.cache.clone()).unwrap_or_else(|| get_file_name(url))
+}
+
+pub fn get_models(settings: &VoiceSettings, links: &[VoiceLink], cache: &Path) -> Vec<VoiceModel> {
     MODELS
         .iter()
         .map(|spec| {
             let stored = settings.path(spec.setting);
             let url = settings.url(spec.setting).to_string();
-            let name = get_file_name(&url);
+            let name = get_cache_name(links, &url);
             let path = if stored.is_empty() { cache.join(&name) } else { PathBuf::from(stored) };
             let bytes = std::fs::metadata(&path).ok().filter(|m| m.is_file()).map(|m| m.len()).unwrap_or(0);
             VoiceModel { setting: spec.setting, name, url, path: path.to_string_lossy().to_string(), present: bytes > 0 && !stored.is_empty(), bytes }
@@ -365,15 +395,15 @@ pub fn get_models(settings: &VoiceSettings, cache: &Path) -> Vec<VoiceModel> {
 pub async fn get_voice_setup(app: &AppHandle, pool: &Pool<Sqlite>) -> Result<VoiceSetup, String> {
     let settings = VoiceSettings::get(pool).await?;
     let cache = get_cache_dir(app)?;
-    let models = get_models(&settings, &cache);
+    let links = get_links(pool).await?;
+    let models = get_models(&settings, &links, &cache);
     let default_url = app_setting::get_default(app_setting::VOICE_MODEL_URL).unwrap_or_default();
-    let choices = app_setting::WHISPER_SUGGESTIONS
-        .iter()
-        .map(|suggestion| {
-            let url = format!("https://huggingface.co/{}/resolve/main/{}", suggestion.repo, suggestion.file);
-            let path = cache.join(suggestion.file);
+    let choices = links
+        .into_iter()
+        .map(|link| {
+            let path = cache.join(&link.cache);
             let present = std::fs::metadata(&path).ok().filter(|m| m.is_file()).map(|m| m.len() > 0).unwrap_or(false);
-            VoiceChoice { name: suggestion.file.to_string(), selected: settings.model_url == url, recommended: url == default_url, url, size: suggestion.size, good_for: suggestion.good_for, path: path.to_string_lossy().to_string(), present }
+            VoiceChoice { name: link.name, selected: settings.model_url == link.url, recommended: link.url == default_url, url: link.url, file: link.cache, size: link.size, good_for: link.good_for, path: path.to_string_lossy().to_string(), present }
         })
         .collect();
     let unmet: Vec<Requirement> = settings.unmet(file_exists).into_iter().filter_map(action_script::requirement).collect();
@@ -412,12 +442,16 @@ pub fn post_voice_setup(app: AppHandle, force: bool) -> Result<(), String> {
 }
 
 pub async fn delete_voice_setup(app: &AppHandle, service: &ChatnipService) -> Result<(), String> {
-    if SETTING_UP.load(Ordering::SeqCst) {
-        CANCEL_SETUP.store(true, Ordering::SeqCst);
-    }
     let cache = get_cache_dir(app)?;
     let settings = VoiceSettings::get(service.db()).await?;
-    let model = get_models(&settings, &cache).remove(0);
+    let links = get_links(service.db()).await?;
+    if SETTING_UP.load(Ordering::SeqCst) {
+        CANCEL_SETUP.store(true, Ordering::SeqCst);
+        let url = links.iter().find(|link| cache.join(&link.cache) == Path::new(&settings.model)).map(|link| link.url.clone()).unwrap_or_default();
+        service.with_write_lock(|pool| async move { AppSetting::put(&pool, app_setting::VOICE_MODEL_URL, &url).await }).await?;
+        return Ok(());
+    }
+    let model = get_models(&settings, &links, &cache).remove(0);
     if file_exists(&model.path) && Path::new(&model.path).starts_with(&cache) {
         tokio::fs::remove_file(&model.path).await.map_err(|e| format!("{} could not be removed: {}", model.path, e))?;
     }
@@ -426,17 +460,70 @@ pub async fn delete_voice_setup(app: &AppHandle, service: &ChatnipService) -> Re
     Ok(())
 }
 
+pub async fn post_voice_link(service: &ChatnipService, name: String, url: String) -> Result<(), String> {
+    let (name, url) = (name.trim().to_string(), url.trim().to_string());
+    if name.is_empty() {
+        return Err("A speech model link needs a name".to_string());
+    }
+    let pattern = Regex::new(r"^https://huggingface\.co/([^/?#\s]+)/([^/?#\s]+)/resolve/[^/?#\s]+/(?:[^/?#\s]+/)*([^/?#\s]+\.bin)$").map_err(|e| e.to_string())?;
+    let Some(parts) = pattern.captures(&url) else {
+        return Err(format!("{} is not a Hugging Face resolve address to a .bin file", url));
+    };
+    let cache = format!("{}--{}--{}", &parts[1], &parts[2], &parts[3]);
+    let mut links = get_links(service.db()).await?;
+    if links.iter().any(|link| link.url == url) {
+        return Err(format!("{} is already in the list", url));
+    }
+    if links.iter().any(|link| link.cache == cache) {
+        return Err(format!("{} is already in the list", cache));
+    }
+    links.push(VoiceLink { name, url, cache, size: String::new(), good_for: String::new() });
+    let value = serde_json::to_string(&links).map_err(|e| e.to_string())?;
+    service.with_write_lock(|pool| async move { AppSetting::put(&pool, app_setting::VOICE_LINKS, &value).await }).await
+}
+
+pub async fn delete_voice_link(app: &AppHandle, service: &ChatnipService, url: String) -> Result<(), String> {
+    if SETTING_UP.load(Ordering::SeqCst) {
+        return Err("Voice is being set up. Cancel it before removing a link".to_string());
+    }
+    let mut links = get_links(service.db()).await?;
+    let Some(index) = links.iter().position(|link| link.url == url) else {
+        return Err(format!("{} is not in the list", url));
+    };
+    let link = links.remove(index);
+    let value = serde_json::to_string(&links).map_err(|e| e.to_string())?;
+    service.with_write_lock(|pool| async move { AppSetting::put(&pool, app_setting::VOICE_LINKS, &value).await }).await?;
+    let cache = get_cache_dir(app)?;
+    let path = cache.join(&link.cache);
+    if Path::new(&link.cache).file_name().is_some_and(|name| name == link.cache.as_str()) && path.starts_with(&cache) && file_exists(&path.to_string_lossy()) {
+        tokio::fs::remove_file(&path).await.map_err(|e| format!("{} could not be removed: {}", path.display(), e))?;
+    }
+    let settings = VoiceSettings::get(service.db()).await?;
+    if settings.model_url == url {
+        service
+            .with_write_lock(|pool| async move {
+                AppSetting::put(&pool, app_setting::VOICE_MODEL, "").await?;
+                AppSetting::put(&pool, app_setting::VOICE_MODEL_URL, "").await
+            })
+            .await?;
+        delete_engine();
+    }
+    Ok(())
+}
+
 async fn put_models(app: &AppHandle, dir: &Path, force: bool) -> Result<(), String> {
     let service = app.state::<ChatnipService>().inner().clone();
     let settings = VoiceSettings::get(service.db()).await?;
+    let links = get_links(service.db()).await?;
     tokio::fs::create_dir_all(dir).await.map_err(|e| format!("{} could not be made: {}", dir.display(), e))?;
     for spec in MODELS.iter() {
         let stored = settings.path(spec.setting);
-        let path = if !force && !stored.is_empty() && file_exists(stored) {
+        let url = settings.url(spec.setting).to_string();
+        let name = get_cache_name(&links, &url);
+        let linked = links.iter().any(|link| link.url == url);
+        let path = if !force && !stored.is_empty() && file_exists(stored) && (!linked || Path::new(stored) == dir.join(&name)) {
             PathBuf::from(stored)
         } else {
-            let url = settings.url(spec.setting).to_string();
-            let name = get_file_name(&url);
             if name.is_empty() {
                 return Err(format!("{} is not a download address", url));
             }
@@ -454,7 +541,7 @@ async fn put_models(app: &AppHandle, dir: &Path, force: bool) -> Result<(), Stri
             target
         };
         let bytes = tokio::fs::metadata(&path).await.map(|m| m.len()).unwrap_or(0);
-        let _ = app.emit(SETUP_EVENT, SetupProgress { model: get_file_name(settings.url(spec.setting)), completed: bytes, total: Some(bytes), done: true, finished: false, error: None });
+        let _ = app.emit(SETUP_EVENT, SetupProgress { model: name, completed: bytes, total: Some(bytes), done: true, finished: false, error: None });
         let value = path.to_string_lossy().to_string();
         let key = spec.setting;
         service.with_write_lock(|pool| async move { AppSetting::put(&pool, key, &value).await }).await?;
@@ -463,7 +550,7 @@ async fn put_models(app: &AppHandle, dir: &Path, force: bool) -> Result<(), Stri
 }
 
 async fn put_model_file(url: &str, target: &Path, emit: impl Fn(SetupProgress)) -> Result<(), String> {
-    let name = get_file_name(url);
+    let name = target.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default();
     let part = target.with_extension("bin.part");
     let mut response = reqwest::Client::new().get(url).send().await.and_then(|r| r.error_for_status()).map_err(|e| format!("{} could not be fetched: {}", name, e))?;
     let total = response.content_length();
@@ -1383,12 +1470,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join(get_file_name(app_setting::get_default(app_setting::VOICE_VAD_URL).unwrap())), b"vad").unwrap();
         let settings = VoiceSettings::read(&values(&[(app_setting::VOICE_VAD, &dir.path().join(get_file_name(app_setting::get_default(app_setting::VOICE_VAD_URL).unwrap())).to_string_lossy())]));
-        let models = get_models(&settings, dir.path());
+        let models = get_models(&settings, &[], dir.path());
         assert_eq!(models[0].path, dir.path().join(&models[0].name).to_string_lossy());
         assert_eq!(models[0].name, get_file_name(&settings.model_url));
         assert_eq!(models[1].url, settings.vad_url);
         let moved = VoiceSettings::read(&values(&[(app_setting::VOICE_MODEL_URL, "https://example.org/m/other.bin?download=1"), (app_setting::VOICE_DEBOUNCE_MS, "300")]));
-        assert_eq!(get_models(&moved, dir.path())[0].name, "other.bin");
+        assert_eq!(get_models(&moved, &[], dir.path())[0].name, "other.bin");
         assert_eq!(moved.debounce_ms, 300);
         assert_eq!(settings.debounce_ms, app_setting::get_default_u64(app_setting::VOICE_DEBOUNCE_MS));
         assert!(!models[0].present);
@@ -1437,5 +1524,43 @@ mod tests {
             let url = format!("https://huggingface.co/{}/resolve/main/{}", suggestion.repo, suggestion.file);
             assert_eq!(get_file_name(&url), suggestion.file);
         }
+    }
+
+    fn link(name: &str, url: &str, cache: &str) -> VoiceLink {
+        VoiceLink { name: name.into(), url: url.into(), cache: cache.into(), size: String::new(), good_for: String::new() }
+    }
+
+    #[test]
+    fn each_whisper_choice_has_its_own_cache_name_and_the_two_norwegian_models_do_not_collide() {
+        let links: Vec<VoiceLink> = app_setting::WHISPER_SUGGESTIONS
+            .iter()
+            .map(|s| link(s.name, &format!("https://huggingface.co/{}/resolve/main/{}", s.repo, s.file), s.cache))
+            .collect();
+        let caches: Vec<String> = links.iter().map(|l| get_cache_name(&links, &l.url)).collect();
+        let unique: std::collections::HashSet<&String> = caches.iter().collect();
+        assert_eq!(unique.len(), links.len());
+        let large = get_cache_name(&links, "https://huggingface.co/NbAiLab/nb-whisper-large/resolve/main/ggml-model-q5_0.bin");
+        let medium = get_cache_name(&links, "https://huggingface.co/NbAiLab/nb-whisper-medium/resolve/main/ggml-model-q5_0.bin");
+        assert_ne!(large, medium);
+        assert_eq!(get_file_name("https://huggingface.co/NbAiLab/nb-whisper-large/resolve/main/ggml-model-q5_0.bin"), get_file_name("https://huggingface.co/NbAiLab/nb-whisper-medium/resolve/main/ggml-model-q5_0.bin"));
+    }
+
+    #[test]
+    fn a_listed_url_is_cached_under_its_link_and_an_unlisted_url_under_its_file_name() {
+        let links = vec![link("Mine", "https://huggingface.co/a/b/resolve/main/m.bin", "a--b--m.bin")];
+        assert_eq!(get_cache_name(&links, "https://huggingface.co/a/b/resolve/main/m.bin"), "a--b--m.bin");
+        assert_eq!(get_cache_name(&links, "https://example.org/x/other.bin?download=1"), "other.bin");
+        assert_eq!(get_cache_name(&[], "https://huggingface.co/a/b/resolve/main/m.bin"), "m.bin");
+    }
+
+    #[test]
+    fn the_model_of_a_linked_url_is_looked_for_under_the_cache_name_of_its_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let url = "https://huggingface.co/a/b/resolve/main/m.bin";
+        let links = vec![link("Mine", url, "a--b--m.bin")];
+        let settings = VoiceSettings::read(&values(&[(app_setting::VOICE_MODEL_URL, url)]));
+        let models = get_models(&settings, &links, dir.path());
+        assert_eq!(models[0].name, "a--b--m.bin");
+        assert_eq!(models[0].path, dir.path().join("a--b--m.bin").to_string_lossy());
     }
 }

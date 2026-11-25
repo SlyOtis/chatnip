@@ -284,11 +284,21 @@ class Voice {
     return this.load()
   }
 
+  async postLink(name: string, url: string) {
+    await api.postVoiceLink(name, url)
+    return this.load()
+  }
+
+  async deleteLink(url: string) {
+    await api.deleteVoiceLink(url)
+    return this.load()
+  }
+
   async choose(choice: VoiceChoice) {
     await api.putAppSetting('voice.model_url', choice.url)
-    await api.putAppSetting('voice.model', choice.present ? choice.path : '')
-    if (choice.present) return this.load()
-    return this.setUp(false)
+    if (!choice.present) return this.setUp(false)
+    await api.putAppSetting('voice.model', choice.path)
+    return this.load()
   }
 
   async put(key: 'voice.enabled' | 'voice.language' | 'voice.cleanup' | 'voice.hotkey', value: string) {

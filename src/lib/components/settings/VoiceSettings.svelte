@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import { goto } from '$app/navigation'
   import { Button, IconButton, Row, Section, Segmented, Switch } from '$lib/components/ui'
   import { formatBytes, pullPercent } from '$lib/intelligence'
   import { openDialog } from '$lib/dialog'
@@ -7,7 +8,7 @@
   import { t } from '$lib/i18n.svelte'
   import SettingFields from './SettingFields.svelte'
   import ModelChoice from './ModelChoice.svelte'
-  import type { SettingField } from '$lib/settings'
+  import { settingHref, type SettingField } from '$lib/settings'
   import type { SpeechModelsProps, SpeechModelsResult } from './SpeechModels.svelte'
 
   const fields: SettingField[] = [
@@ -19,6 +20,7 @@
 
   const setup = $derived(voice.setup)
   const settings = $derived(setup?.settings)
+  const cleanupOff = $derived(!!setup && !setup.cleanup_available)
   const present = $derived(!!setup && setup.models.every((m) => m.present))
   const bytes = $derived(setup?.models.reduce((sum, m) => sum + (m.present ? m.bytes : 0), 0) ?? 0)
   const downloads = $derived(Object.values(voice.progress).filter((p) => !p.done))
@@ -100,11 +102,17 @@
 </Section>
 
 <Section title={t('settings.voice.cleanup')}>
-  <Row id="voice.cleanup" label={t('settings.voice.cleanup')} hint={setup && !setup.cleanup_available ? t('settings.voice.cleanupMissing') : t('settings.voice.cleanupHint')}>
-    <Segmented label={t('settings.voice.cleanup')} size="sm" value={settings?.cleanup ?? 'live'} options={cleanups} onchange={(value) => run(() => voice.put('voice.cleanup', value))} />
+  {#if cleanupOff}
+    <div class="flex items-center justify-between gap-3 pb-3">
+      <p class="min-w-0 max-w-[68ch] text-[13px] leading-5 text-ink-3">{t('settings.voice.cleanupMissing')}</p>
+      <Button size="sm" testid="voice-open-ai" icon="lucide:sparkles" onclick={() => goto(settingHref('ai.connection'))}>{t('actions.requirement.open', { name: t('settings.section.ai') })}</Button>
+    </div>
+  {/if}
+  <Row id="voice.cleanup" label={t('settings.voice.cleanup')} hint={cleanupOff ? t('settings.voice.cleanupMissing') : t('settings.voice.cleanupHint')}>
+    <Segmented label={t('settings.voice.cleanup')} size="sm" disabled={cleanupOff} value={settings?.cleanup ?? 'live'} options={cleanups} onchange={(value) => run(() => voice.put('voice.cleanup', value))} />
   </Row>
   <Row id="voice.model-voice" label={t('settings.models.feature.voice')} hint={t('settings.models.feature.voiceHint')}>
-    <ModelChoice label={t('settings.models.feature.voice')} testid="voice" feature="voice" />
+    <ModelChoice label={t('settings.models.feature.voice')} testid="voice" feature="voice" disabled={cleanupOff} />
   </Row>
   <SettingFields {fields} onsaved={() => voice.load().catch((error) => (failure = String(error)))} />
 </Section>

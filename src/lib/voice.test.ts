@@ -152,7 +152,7 @@ describe('voice store', () => {
   })
 
   describe('choosing and deleting a speech model', () => {
-    const choice = (present: boolean): VoiceChoice => ({ name: 'ggml-base-q5_1.bin', url: 'https://example.org/ggml-base-q5_1.bin', size: '56 MB', good_for: 'Fast', path: '/cache/ggml-base-q5_1.bin', present, selected: false, recommended: false })
+    const choice = (present: boolean): VoiceChoice => ({ name: 'ggml-base-q5_1.bin', url: 'https://example.org/ggml-base-q5_1.bin', file: 'ggml-base-q5_1.bin', size: '56 MB', good_for: 'Fast', path: '/cache/ggml-base-q5_1.bin', present, selected: false, recommended: false })
     const calls = () => vi.mocked(invoke).mock.calls.map(([command, args]) => [command, args])
 
     beforeEach(() => {
@@ -172,15 +172,29 @@ describe('voice store', () => {
       ])
     })
 
-    it('writes the url, clears the path and downloads a model that is not there', async () => {
+    it('writes only the url and downloads a model that is not there', async () => {
       await voice.choose(choice(false))
       const commands = calls().map(([command]) => command)
-      expect(calls().slice(0, 2)).toEqual([
-        ['put_app_setting', { key: 'voice.model_url', value: 'https://example.org/ggml-base-q5_1.bin' }],
-        ['put_app_setting', { key: 'voice.model', value: '' }]
-      ])
+      expect(calls()[0]).toEqual(['put_app_setting', { key: 'voice.model_url', value: 'https://example.org/ggml-base-q5_1.bin' }])
+      expect(calls().some(([command, args]) => command === 'put_app_setting' && (args as { key: string }).key === 'voice.model')).toBe(false)
       expect(commands).toContain('post_voice_setup')
       expect(calls().find(([command]) => command === 'post_voice_setup')?.[1]).toEqual({ force: false })
+    })
+
+    it('adds a link and then reloads the setup', async () => {
+      await voice.postLink('Mine', 'https://huggingface.co/a/b/resolve/main/m.bin')
+      expect(calls()).toEqual([
+        ['post_voice_link', { name: 'Mine', url: 'https://huggingface.co/a/b/resolve/main/m.bin' }],
+        ['get_voice_setup', undefined]
+      ])
+    })
+
+    it('removes a link and then reloads the setup', async () => {
+      await voice.deleteLink('https://huggingface.co/a/b/resolve/main/m.bin')
+      expect(calls()).toEqual([
+        ['delete_voice_link', { url: 'https://huggingface.co/a/b/resolve/main/m.bin' }],
+        ['get_voice_setup', undefined]
+      ])
     })
 
     it('deletes the setup and then reloads it', async () => {

@@ -2667,6 +2667,7 @@ export interface VoiceModel {
 export interface VoiceChoice {
   name: string;
   url: string;
+  file: string;
   size: string;
   good_for: string;
   path: string;
