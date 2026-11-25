@@ -7,6 +7,7 @@ pub mod commands_people;
 pub mod commands_cases;
 pub mod commands_content;
 pub mod commands_links;
+pub mod commands_cache;
 pub mod commands_security;
 pub mod commands_groups;
 pub mod commands_inboxes;
@@ -456,6 +457,8 @@ pub fn app_builder() -> tauri::Builder<tauri::Wry> {
             commands_links::get_link_previews,
             commands_links::get_message_link,
             commands_links::get_link_target,
+            commands_cache::get_cache_sizes,
+            commands_cache::post_cache_cleanup,
             commands_inboxes::get_inboxes,
             commands_inboxes::post_inbox,
             commands_inboxes::put_inbox,

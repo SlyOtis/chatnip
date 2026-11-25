@@ -19,6 +19,8 @@ import type {
   ObjectType,
   TaggedObject,
   ProviderSetup,
+  CacheSizes,
+  CacheCleanup,
   AiSetup,
   OllamaStatus,
   SectionInput,
@@ -216,6 +218,12 @@ export async function postProviderAuth(provider_name: string): Promise<string> {
 }
 export async function postSlackConnection(token: string): Promise<Provider> {
   return await invoke('post_slack_connection', { token })
+}
+export async function getCacheSizes(): Promise<CacheSizes> {
+  return await invoke('get_cache_sizes')
+}
+export async function postCacheCleanup(): Promise<CacheCleanup> {
+  return await invoke('post_cache_cleanup')
 }
 export async function getConnectionSetup(): Promise<ProviderSetup[]> {
   return await invoke('get_connection_setup')

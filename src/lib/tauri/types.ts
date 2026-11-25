@@ -69,6 +69,8 @@ export interface Conversation {
   deleted_at: string | null;
   person_id: string | null;
   favourite_position: number | null;
+  last_read_at: string | null;
+  evicted_at: string | null;
   tags: ObjectTag[];
   notification_level: string;
   threads: Thread[];
@@ -2888,4 +2890,32 @@ export interface RemoteAutoReply {
   starts_at: string | null;
   ends_at: string | null;
   external_only: boolean;
+}
+
+export interface ProviderSize {
+  provider_id: string;
+  provider_name: string;
+  messages_bytes: number;
+  files_bytes: number;
+}
+
+export interface ConversationSize {
+  provider_id: string;
+  conversation_id: string;
+  messages_bytes: number;
+  files_bytes: number;
+  kept: boolean;
+}
+
+export interface CacheSizes {
+  messages_bytes: number;
+  files_bytes: number;
+  providers: ProviderSize[];
+  conversations: ConversationSize[];
+}
+
+export interface CacheCleanup {
+  removed_messages_bytes: number;
+  removed_files_bytes: number;
+  conversations: number;
 }

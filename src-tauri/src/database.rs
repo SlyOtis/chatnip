@@ -137,7 +137,7 @@ const EVENT_COLUMNS: [(&str, &str); 13] = [
     ("colour", "TEXT"),
 ];
 
-const CONVERSATION_COLUMNS: [(&str, &str); 21] = [
+const CONVERSATION_COLUMNS: [(&str, &str); 23] = [
     ("mode", "TEXT NOT NULL DEFAULT 'write'"),
     ("view", "TEXT NOT NULL DEFAULT 'chat'"),
     ("view_settings", "TEXT NOT NULL DEFAULT '{}'"),
@@ -157,6 +157,8 @@ const CONVERSATION_COLUMNS: [(&str, &str); 21] = [
     ("deleted_at", "TEXT"),
     ("person_id", "TEXT"),
     ("favourite_position", "INTEGER"),
+    ("last_read_at", "TEXT"),
+    ("evicted_at", "TEXT"),
     ("created_at", "TEXT NOT NULL DEFAULT ''"),
     ("updated_at", "TEXT NOT NULL DEFAULT ''"),
 ];

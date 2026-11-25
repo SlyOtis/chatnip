@@ -93,7 +93,9 @@ export const SETTING_SECTIONS = [
       { id: 'history-days', label: 'settings.connections.historyDays', keywords: ['sync', 'history'] },
       { id: 'emoji-interval', label: 'settings.connections.emojiInterval', keywords: ['emoji', 'custom', 'slack', 'sync'] },
       { id: 'directory-interval', label: 'settings.connections.directoryInterval', keywords: ['people', 'directory', 'avatar', 'contacts', 'sync'] },
-      { id: 'event-hub', label: 'settings.connections.eventHub', keywords: ['microsoft', 'teams', 'live', 'event hub', 'push'] }
+      { id: 'event-hub', label: 'settings.connections.eventHub', keywords: ['microsoft', 'teams', 'live', 'event hub', 'push'] },
+      { id: 'cache', label: 'settings.cache.title', keywords: ['cache', 'storage', 'disk', 'size', 'limit', 'history', 'period', 'files', 'clean up'] },
+      { id: 'cache-total', label: 'settings.cache.total', keywords: ['cache', 'limit', 'megabytes', 'messages', 'files'] }
     ]
   },
   {
