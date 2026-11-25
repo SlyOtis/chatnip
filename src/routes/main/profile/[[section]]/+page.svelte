@@ -385,6 +385,11 @@
   {:else if id === 'organise'}
     <Sorting part="organise" />
     <SidebarSettings />
+    <Section title={t('settings.models.feature.organise')}>
+      <Row id="organise.model-organise" label={t('settings.models.feature.organise')} hint={t('settings.models.feature.organiseHint')}>
+        <ModelChoice label={t('settings.models.feature.organise')} testid="organise" feature="organise" />
+      </Row>
+    </Section>
   {:else if id === 'ai'}
     <Assistant />
   {:else if id === 'voice'}

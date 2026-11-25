@@ -605,7 +605,7 @@ async fn ai_model_pickers_sit_next_to_their_own_settings_and_not_on_the_ai_page(
     let registry = app.engine("get_setting_registry", json!({})).await.unwrap();
     let features: Vec<String> = registry["features"].as_array().unwrap().iter().filter_map(|f| f["id"].as_str().map(String::from)).collect();
     assert_eq!(features, ["threads", "assistant", "voice", "organise"]);
-    for (feature, section) in [("threads", "messages"), ("assistant", "actions"), ("voice", "voice")] {
+    for (feature, section) in [("threads", "messages"), ("assistant", "actions"), ("voice", "voice"), ("organise", "organise")] {
         visit(&app, section).await;
         app.see(&row(&format!("{}.model-{}", section, feature))).await;
         app.see(&tid(&format!("model-choice-{}", feature))).await;
