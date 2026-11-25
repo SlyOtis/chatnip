@@ -2474,18 +2474,35 @@ pub fn dry_start(action: &Action, inputs: Map<String, Value>, payload: Value) ->
 pub async fn sample(pool: &Pool<Sqlite>, profile_id: &str, message_id: Option<&str>, person_id: Option<&str>) -> Result<Value, String> {
     let message: Option<String> = match message_id {
         Some(id) => Some(id.to_string()),
-        None => sqlx::query_scalar(
-            "SELECT m.id FROM message m
-             JOIN conversation c ON c.id = m.conversation_id
-             JOIN conversation_provider cp ON cp.conversation_id = c.id AND cp.is_primary = 1
-             JOIN provider p ON p.id = cp.provider_id
-             WHERE p.profile_id = ?1 AND p.provider_type = 'mock'
-             ORDER BY c.name, m.timestamp, m.id LIMIT 1",
-        )
-        .bind(profile_id)
-        .fetch_optional(pool)
-        .await
-        .map_err(|e| format!("Failed to read a sample message: {}", e))?,
+        None => {
+            let real: Option<String> = sqlx::query_scalar(
+                "SELECT m.id FROM message m
+                 JOIN conversation c ON c.id = m.conversation_id
+                 JOIN conversation_provider cp ON cp.conversation_id = c.id AND cp.is_primary = 1
+                 JOIN provider p ON p.id = cp.provider_id
+                 WHERE p.profile_id = ?1 AND p.provider_type != 'mock' AND m.deleted_datetime IS NULL
+                 ORDER BY m.timestamp DESC, m.id LIMIT 1",
+            )
+            .bind(profile_id)
+            .fetch_optional(pool)
+            .await
+            .map_err(|e| format!("Failed to read a sample message: {}", e))?;
+            match real {
+                Some(id) => Some(id),
+                None => sqlx::query_scalar(
+                    "SELECT m.id FROM message m
+                     JOIN conversation c ON c.id = m.conversation_id
+                     JOIN conversation_provider cp ON cp.conversation_id = c.id AND cp.is_primary = 1
+                     JOIN provider p ON p.id = cp.provider_id
+                     WHERE p.profile_id = ?1 AND p.provider_type = 'mock'
+                     ORDER BY c.name, m.timestamp, m.id LIMIT 1",
+                )
+                .bind(profile_id)
+                .fetch_optional(pool)
+                .await
+                .map_err(|e| format!("Failed to read a sample message: {}", e))?,
+            }
+        }
     };
     let Some(message) = message else { return Ok(Value::Null) };
     let mut out = payload_for_message(pool, profile_id, &message).await?;
@@ -5215,6 +5232,25 @@ mod tests {
         let report = backfill(&r, Some("sort_splits"), 10).await.unwrap();
         assert_eq!(report.messages, 1);
         assert_eq!(report.runs, 0);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_sample_is_the_newest_real_message_and_falls_back_to_the_mock_one() {
+        let pool = test_pool().await;
+        let (profile, _, _, mock_message) = seed(&pool).await;
+        assert_eq!(sample(&pool, &profile, None, None).await.unwrap()["message"]["id"], json!(mock_message));
+        let imap = test_provider(&pool, &profile, "imap").await;
+        let conversation = test_conversation(&pool, "Real", "email").await;
+        sqlx::query("INSERT INTO conversation_provider (id, conversation_id, provider_id, external_id, is_primary) VALUES (?1, ?2, ?3, ?2, 1)").bind(uuid::Uuid::new_v4().to_string()).bind(&conversation).bind(&imap).execute(&pool).await.unwrap();
+        let older = crate::test_helpers::test_message(&pool, &conversation, &imap, "Older").await;
+        let newest = crate::test_helpers::test_message(&pool, &conversation, &imap, "Newest").await;
+        let deleted = crate::test_helpers::test_message(&pool, &conversation, &imap, "Deleted").await;
+        sqlx::query("UPDATE message SET timestamp = '2026-01-01T00:00:00Z' WHERE id = ?1").bind(&older).execute(&pool).await.unwrap();
+        sqlx::query("UPDATE message SET timestamp = '2026-02-01T00:00:00Z' WHERE id = ?1").bind(&newest).execute(&pool).await.unwrap();
+        sqlx::query("UPDATE message SET timestamp = '2026-03-01T00:00:00Z', deleted_datetime = '2026-03-02T00:00:00Z' WHERE id = ?1").bind(&deleted).execute(&pool).await.unwrap();
+        sqlx::query("UPDATE message SET timestamp = '2026-04-01T00:00:00Z' WHERE id = ?1").bind(&mock_message).execute(&pool).await.unwrap();
+        let found = sample(&pool, &profile, None, None).await.unwrap();
+        assert_eq!(found["message"]["id"], json!(newest), "{:?}", found);
     }
 
     #[tokio::test(flavor = "multi_thread")]
