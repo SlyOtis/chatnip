@@ -128,8 +128,47 @@ describe('settings search and navigation', () => {
     expect(settingRedirect(undefined, '#ai.models')).toBe('/main/actions')
     for (const [anchor, href] of Object.entries(MOVED_ANCHORS)) {
       expect(isSettingAnchor(anchor)).toBe(false)
-      if (href.startsWith('/main/profile')) expect(isSettingAnchor(href.split('#')[1])).toBe(true)
+      if (href.startsWith('/main/profile')) expect(isSettingAnchor(href.split('#')[1] ?? href.split('/').pop()!)).toBe(true)
     }
+  })
+
+  it('resolves every moved anchor that points into settings to an existing anchor', () => {
+    const into = Object.entries(MOVED_ANCHORS).filter(([, href]) => href.startsWith('/main/profile'))
+    expect(into.length).toBeGreaterThan(0)
+    for (const [anchor, href] of into) {
+      const target = href.split('#')[1] ?? href.split('/').pop()!
+      expect([anchor, isSettingAnchor(target)]).toEqual([anchor, true])
+      expect(settingRedirect(anchor.split('.')[0], `#${anchor}`)).toBe(href)
+    }
+  })
+
+  it('lists each regrouped setting in its new section and no longer in the old one', () => {
+    const moves: [string, string][] = [
+      ['notifications.tray', 'general.tray'],
+      ['notifications.close-to-tray', 'general.close-to-tray'],
+      ['developer.ai-timeout', 'ai.ai-timeout'],
+      ['developer.summary-concurrency', 'ai.summary-concurrency'],
+      ['accounts.test-clients', 'developer.test-clients'],
+      ['accounts.mock-state', 'developer.mock-state'],
+      ['accounts.mock-replies', 'developer.mock-replies'],
+      ['accounts.mock-newsletters', 'developer.mock-newsletters']
+    ]
+    for (const [from, to] of moves) {
+      expect([from, isSettingAnchor(from)]).toEqual([from, false])
+      expect([to, isSettingAnchor(to)]).toEqual([to, true])
+      expect(MOVED_ANCHORS[from]).toBe(settingHref(to as SettingAnchor))
+    }
+    for (const removed of ['content.previews', 'appearance.surface', 'appearance.frost']) {
+      expect([removed, isSettingAnchor(removed)]).toEqual([removed, false])
+      expect(MOVED_ANCHORS[removed]).toBeTruthy()
+    }
+    expect(isSettingAnchor('messages.link-previews')).toBe(true)
+  })
+
+  it('gives every section rows and keeps model pickers out of the AI section', () => {
+    for (const section of SETTING_SECTIONS) expect([section.id, section.settings.length > 0]).toEqual([section.id, true])
+    const ai = SETTING_SECTIONS.find((s) => s.id === 'ai')!
+    expect(ai.settings.filter((r) => r.id.startsWith('model-'))).toEqual([])
   })
 })
 

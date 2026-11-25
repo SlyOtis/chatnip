@@ -1,9 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { api } from '$lib/tauri'
-  import type { ContentGroup, ContentItem, ContentKind, LinkPreviewMode } from '$lib/tauri/types'
+  import type { ContentGroup, ContentItem, ContentKind } from '$lib/tauri/types'
   import { contentSrc, filterLibrary, isVisual, parseTags, readFileAsBase64, sortLibrary } from '$lib/media'
-  import { putPreviewMode } from '$lib/links'
   import { Button, Field, IconButton, Row, Section, Segmented, Select, Switch } from '$lib/components/ui'
   import { t } from '$lib/i18n.svelte'
 
@@ -55,11 +54,6 @@
     } catch (error) {
       failure = String(error)
     }
-  }
-
-  async function putPreviews(value: string) {
-    await put('links.previews', value === 'on' ? '' : value)
-    putPreviewMode(value as LinkPreviewMode)
   }
 
   function replace(updated: ContentItem) {
@@ -184,12 +178,6 @@
     </Row>
     <Row id="content.stickers" label={t('settings.media.stickers')} hint={t('settings.media.stickersHint')}>
       <Switch label={t('settings.media.showStickers')} checked={settings['gif.stickers'] === 'true'} onchange={(on) => put('gif.stickers', on ? 'true' : '')} />
-    </Row>
-  </Section>
-
-  <Section id="content.previews" title={t('settings.media.linksTitle')} description={t('settings.media.linksDescription')}>
-    <Row label={t('settings.media.previews')} hint={t('settings.media.previewsHint')}>
-      <Segmented label={t('settings.media.linksTitle')} size="sm" value={settings['links.previews'] || 'on'} options={[{ value: 'on', label: t('common.on') }, { value: 'known-only', label: t('settings.media.knownSites') }, { value: 'off', label: t('common.off') }]} onchange={putPreviews} />
     </Row>
   </Section>
 

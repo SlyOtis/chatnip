@@ -6,6 +6,12 @@
 
   const KINDS = ['messages', 'mentions', 'mail', 'calendar', 'reminders', 'sends', 'sync'] as const
 
+  interface Props {
+    part: 'notifications' | 'tray'
+  }
+
+  let { part }: Props = $props()
+
   let settings = $state<Record<string, string>>({})
   let failure = $state<string | null>(null)
 
@@ -38,6 +44,7 @@
 </script>
 
 <div>
+  {#if part === 'notifications'}
   <Section id="notifications.alerts" title={t('settings.notifications.title')} description={t('settings.notifications.description')}>
     {#if failure}
       <p class="mb-2 text-[13px] text-error-500">{failure}</p>
@@ -51,13 +58,17 @@
       </Row>
     {/each}
   </Section>
-
-  <Section id="notifications.tray" title={t('settings.tray.title')} description={t('settings.tray.description')}>
-    <Row id="notifications.tray" label={t('settings.tray.enabled')} hint={t('settings.tray.enabledHint')}>
+  {:else}
+  <Section title={t('settings.tray.title')} description={t('settings.tray.description')}>
+    {#if failure}
+      <p class="mb-2 text-[13px] text-error-500">{failure}</p>
+    {/if}
+    <Row id="general.tray" label={t('settings.tray.enabled')} hint={t('settings.tray.enabledHint')}>
       <Switch testid="tray-setting-enabled" checked={tray} label={t('settings.tray.enabled')} onchange={(value) => put('tray.enabled', value)} />
     </Row>
-    <Row id="notifications.close-to-tray" label={t('settings.tray.closeToTray')} hint={t('settings.tray.closeToTrayHint')}>
+    <Row id="general.close-to-tray" label={t('settings.tray.closeToTray')} hint={t('settings.tray.closeToTrayHint')}>
       <Switch testid="tray-setting-close" checked={on('tray.close_to_tray')} disabled={!tray} label={t('settings.tray.closeToTray')} onchange={(value) => put('tray.close_to_tray', value)} />
     </Row>
   </Section>
+  {/if}
 </div>

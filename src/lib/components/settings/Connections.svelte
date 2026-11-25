@@ -31,10 +31,11 @@
   import CacheSettings from './CacheSettings.svelte';
 
   interface Props {
+    part: 'accounts' | 'developer';
     showCredentials?: boolean;
   }
 
-  let { showCredentials = true }: Props = $props();
+  let { part, showCredentials = true }: Props = $props();
 
   const providers = $derived($providersStore.data ?? []);
   const connection = $derived($connectionStore);
@@ -58,8 +59,8 @@
   };
   const mockOptions = $derived(Object.entries(mockStates).map(([value, label]) => ({ value, label: t(label as MessageKey) })));
   const mockFields: SettingField[] = [
-    { key: 'mock.reply_seconds', anchor: 'accounts.mock-replies', label: 'settings.connections.mockReplies', hint: 'settings.connections.mockRepliesHint' },
-    { key: 'mock.newsletter_minutes', anchor: 'accounts.mock-newsletters', label: 'settings.connections.mockNewsletters', hint: 'settings.connections.mockNewslettersHint' },
+    { key: 'mock.reply_seconds', anchor: 'developer.mock-replies', label: 'settings.connections.mockReplies', hint: 'settings.connections.mockRepliesHint' },
+    { key: 'mock.newsletter_minutes', anchor: 'developer.mock-newsletters', label: 'settings.connections.mockNewsletters', hint: 'settings.connections.mockNewslettersHint' },
   ];
 
   async function putMockState(provider: Provider, state: string) {
@@ -187,6 +188,7 @@
 </script>
 
 <div>
+  {#if part === 'accounts'}
   {#if connection.phase === 'waiting'}
     <div class="flex items-center gap-3 border-b border-line py-3">
       <Icon icon="lucide:loader-circle" class="animate-spin text-[15px] text-accent" />
@@ -209,6 +211,7 @@
       <Button size="sm" onclick={connectionReset}>{t('common.dismiss')}</Button>
     </div>
   {/if}
+  {/if}
 
   {#if failure}
     <div data-testid="connections-failure" class="flex items-center gap-3 border-b border-line py-3">
@@ -218,6 +221,7 @@
     </div>
   {/if}
 
+  {#if part === 'accounts'}
   <Section id="accounts.connections" title={t('settings.tab.connections')} description={t('settings.connections.description')} total={providers.length}>
     {#snippet actions()}
       <Button size="sm" variant="secondary" icon="lucide:plus" testid="add-account-open" onclick={addAccount}>{t('settings.connections.addAccount')}</Button>
@@ -264,10 +268,11 @@
     {/if}
     {/snippet}
   </Section>
+  {/if}
 
-
+  {#if part === 'developer'}
   {#if mockMode && mockEnabled}
-  <Section id="accounts.test-clients" title={t('settings.connections.testClients')} description={t('settings.connections.testClientsDescription')}>
+  <Section id="developer.test-clients" title={t('settings.connections.testClients')} description={t('settings.connections.testClientsDescription')}>
     {#snippet actions()}
       {#if mockMode.forced != null}
         <span class="inline-flex items-center gap-1.5 font-mono text-[11.5px] text-ink-3"><Icon icon="lucide:lock" class="text-[12px]" />{t('settings.connections.forced')}</span>
@@ -289,7 +294,7 @@
         {/each}
       </ul>
       {#if mockProviders.length}
-        <div id="accounts.mock-state">
+        <div id="developer.mock-state">
           {#each mockProviders as provider (provider.id)}
             <Row label={`${t('settings.connections.mockState')} · ${provider.name}`} hint={t('settings.connections.mockStateHint')}>
               <Select size="sm" class="w-[clamp(9rem,30%,13rem)]" testid="mock-state-{provider.id}" dialog={`${t('settings.connections.mockState')} · ${provider.name}`} value={mockMode.states[provider.id] ?? 'ok'} options={mockOptions} onchange={(state) => putMockState(provider, state)} />
@@ -301,8 +306,9 @@
     {/if}
   </Section>
   {/if}
+  {/if}
 
-  {#if showCredentials}
+  {#if part === 'accounts' && showCredentials}
     <Section title={t('settings.connections.sync')}>
       <SettingFields fields={syncFields} />
     </Section>

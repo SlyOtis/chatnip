@@ -18,7 +18,9 @@
 
   const fields: SettingField[] = [
     { key: 'assistant.model', anchor: 'ai.claude-model', label: 'settings.ai.claudeModel', hint: 'settings.ai.claudeModelHint' },
-    { key: 'ollama.host', anchor: 'ai.ollama-host', label: 'settings.ai.ollamaHost', hint: 'settings.ai.ollamaHostHint' }
+    { key: 'ollama.host', anchor: 'ai.ollama-host', label: 'settings.ai.ollamaHost', hint: 'settings.ai.ollamaHostHint' },
+    { key: 'intelligence.timeout_seconds', anchor: 'ai.ai-timeout', label: 'settings.ai.timeout', hint: 'settings.ai.timeoutHint' },
+    { key: 'summaries.concurrency', anchor: 'ai.summary-concurrency', label: 'settings.ai.summaryConcurrency', hint: 'settings.ai.summaryConcurrencyHint' }
   ]
 
   onMount(async () => {

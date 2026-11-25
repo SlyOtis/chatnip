@@ -4,7 +4,6 @@
   import type { Tag, TagKind } from '$lib/tauri/types'
   import { Button, ColourSwatch, Field, IconButton, IconPicker, Row, Section, Switch, TagMark } from '$lib/components/ui'
   import { onMount } from 'svelte'
-  import { goto } from '$app/navigation'
   import Groups from './Groups.svelte'
   import { t } from '$lib/i18n.svelte'
 
@@ -227,13 +226,11 @@
 
   <Groups />
   {:else}
-  <Row id="actions.enabled" label={t('settings.actions.enabled')} hint={t('settings.actions.enabledHint')}>
-    <Switch label={t('settings.actions.enabled')} checked={actionsOn} onchange={putActions} />
-  </Row>
-
-  <Section id="actions.run" title={t('settings.sorting.title')} description={t('settings.sorting.sortingDescription')}>
-    <div class="flex flex-wrap items-center gap-2">
-      <Button variant="primary" icon="lucide:zap" onclick={() => goto('/main/actions')}>{t('settings.sorting.openActions')}</Button>
+  <Section id="actions.run" title={t('settings.actions.running')}>
+    <Row id="actions.enabled" label={t('settings.actions.enabled')} hint={t('settings.actions.enabledHint')}>
+      <Switch label={t('settings.actions.enabled')} checked={actionsOn} onchange={putActions} />
+    </Row>
+    <div class="flex flex-wrap items-center gap-2 pt-3">
       <Button busy={sorting} onclick={() => resort(true)}>{t('settings.sorting.runAll')}</Button>
       <Button disabled={sorting} onclick={() => resort(false)}>{t('settings.sorting.runSplits')}</Button>
       {#if sorted !== null && !sorting}

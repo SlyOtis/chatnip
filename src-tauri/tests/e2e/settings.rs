@@ -183,12 +183,12 @@ async fn search_finds_settings_opens_their_page_and_clears() {
     let app = App::fresh().await;
     visit(&app, "general").await;
     app.type_into(&tid("settings-search"), "mock").await;
-    let hit = format!("{}[data-anchor=\"accounts.mock-state\"]", tid("settings-hit"));
+    let hit = format!("{}[data-anchor=\"developer.mock-state\"]", tid("settings-hit"));
     app.see(&hit).await;
     assert!(!app.exists(&tid("settings-nav")).await, "the section list stays while searching");
     app.click(&hit).await;
-    app.wait_url(&href("accounts.mock-state")).await;
-    app.wait("the mock state row to pulse", "document.getElementById('accounts.mock-state')?.classList.contains('reveal-pulse')").await;
+    app.wait_url(&href("developer.mock-state")).await;
+    app.wait("the mock state row to pulse", "document.getElementById('developer.mock-state')?.classList.contains('reveal-pulse')").await;
     app.fill(&tid("settings-search"), "zzzz nothing matches").await;
     app.see(&tid("settings-search-empty")).await;
     app.fill(&tid("settings-search"), "undo delay").await;
@@ -636,18 +636,23 @@ async fn ai_model_pickers_sit_next_to_their_own_settings_and_not_on_the_ai_page(
 async fn the_developer_section_shows_the_plugin_and_cli_and_keeps_its_values() {
     let app = App::fresh().await;
     visit(&app, "developer").await;
-    for id in ["developer.plugin", "developer.cli", "developer.ai-timeout", "developer.summary-concurrency", "developer.launch-card"] {
+    for id in ["developer.plugin", "developer.cli", "developer.launch-card"] {
         app.see(&row(id)).await;
     }
     app.fill(&row("window.card"), "480x302").await;
     app.press(Some(&row("window.card")), "Enter", &[]).await;
     settled(&app, "window.card", "480x302").await;
+    visit(&app, "ai").await;
+    for id in ["ai.ai-timeout", "ai.summary-concurrency"] {
+        app.see(&row(id)).await;
+    }
     app.fill(&row("summaries.concurrency"), "2").await;
     app.press(Some(&row("summaries.concurrency")), "Enter", &[]).await;
     settled(&app, "summaries.concurrency", "2").await;
+    visit(&app, "ai").await;
+    assert_eq!(app.value(&row("summaries.concurrency")).await, "2");
     visit(&app, "developer").await;
     assert_eq!(app.value(&row("window.card")).await, "480x302");
-    assert_eq!(app.value(&row("summaries.concurrency")).await, "2");
 }
 
 async fn wait_route(app: &App, path: &str) {
@@ -686,7 +691,7 @@ async fn mock_connection_error_states_surface_in_connections() {
     let app = App::fresh().await;
     app.put_setting("providers.retry_attempts", "1").await;
     app.put_setting("providers.retry_max_seconds", "1").await;
-    app.goto(&href("accounts.mock-state")).await;
+    app.goto(&href("developer.mock-state")).await;
     for kind in MOCK_KINDS {
         app.see(&tid(&format!("mock-state-{}", app.mock_provider(kind)))).await;
     }

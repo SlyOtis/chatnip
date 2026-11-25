@@ -25,9 +25,10 @@
   import ModelChoice from '$lib/components/settings/ModelChoice.svelte';
   import { layoutSettings, messageSetting, putLayoutSetting } from '$lib/layoutSettings';
   import { parseHash, putLastSection, resolveRow, searchSettings, sectionOf, SETTING_SECTIONS, settingHref, settingRedirect, settingValue, type SettingAnchor, type SettingField, type SettingSection } from '$lib/settings';
-  import type { SettingRegistry } from '$lib/tauri/types';
+  import type { LinkPreviewMode, SettingRegistry } from '$lib/tauri/types';
   import { getLocaleChoice, putLocale, parseLocaleChoice, t, type MessageKey } from '$lib/i18n.svelte';
   import { pulse } from '$lib/window';
+  import { putPreviewMode } from '$lib/links';
 
   const WAIT_TRIES = 20;
 
@@ -37,8 +38,6 @@
     { key: 'receipts.threshold', anchor: 'actions.receipt-threshold', label: 'settings.actions.receiptThreshold', hint: 'settings.actions.receiptThresholdHint' },
   ];
   const developerFields = $derived<SettingField[]>([
-    { key: 'intelligence.timeout_seconds', anchor: 'developer.ai-timeout', label: 'settings.ai.timeout', hint: 'settings.ai.timeoutHint' },
-    { key: 'summaries.concurrency', anchor: 'developer.summary-concurrency', label: 'settings.ai.summaryConcurrency', hint: 'settings.ai.summaryConcurrencyHint' },
     { key: 'window.card', anchor: 'developer.launch-card', label: 'settings.developer.launchCard', hint: 'settings.developer.launchCardHint' },
     ...($mockModeStore ? [{ key: 'mock.home', anchor: 'developer.mock-home', label: 'settings.developer.mockHome', hint: 'settings.developer.mockHomeHint', wide: true } satisfies SettingField] : []),
   ]);
@@ -298,6 +297,7 @@
         <Switch testid="panel-details" label={t('settings.panels.details')} checked={!!settings?.details_panel_open} onchange={(on) => putSetting({ details_panel_open: on })} />
       </Row>
     </Section>
+    <Notifications part="tray" />
     <Section id="general.shortcuts" title={t('settings.shortcuts.title')} description={t('settings.shortcuts.description')}>
       {#if conflict}<p class="pb-2 text-[12.5px] text-error-600" data-testid="shortcut-conflict">{conflict}</p>{/if}
       <div class="flex flex-col">
@@ -342,11 +342,6 @@
       <Row id="messages.save-eyes" label={t('settings.messages.saveEyes')} hint={t('settings.messages.saveEyesHint')}>
         <Segmented label={t('settings.messages.saveEyes')} size="sm" value={messageSetting($layoutSettings, 'messages.save_eyes')} options={[{ value: 'off', label: t('common.off') }, { value: 'on', label: t('common.on') }]} onchange={(v) => putLayoutSetting('messages.save_eyes', v).catch(() => {})} />
       </Row>
-    </Section>
-    <Section title={t('settings.messages.chat')}>
-      <Row id="messages.sending" label={t('settings.messages.sending')} hint={t('settings.messages.sendingHint')}>
-        <Segmented label={t('settings.messages.sending')} size="sm" value={messageSetting($layoutSettings, 'messages.enter_sends')} options={[{ value: 'enter', label: t('settings.messages.sends', { key: '↵' }) }, { value: 'mod', label: t('settings.messages.sends', { key: '⌘↵' }) }]} onchange={(v) => putLayoutSetting('messages.enter_sends', v)} />
-      </Row>
       <Row id="messages.collapse" label={t('settings.messages.collapse')} hint={t('settings.messages.collapseHint')}>
         <Segmented label={t('settings.messages.collapse')} size="sm" value={messageSetting($layoutSettings, 'messages.collapse_lines')} options={[{ value: '8', label: '8' }, { value: '16', label: '16' }, { value: '30', label: '30' }, { value: '0', label: t('common.never') }]} onchange={(v) => putLayoutSetting('messages.collapse_lines', v)} />
       </Row>
@@ -357,19 +352,24 @@
         <Segmented label={t('settings.messages.edited')} size="sm" value={messageSetting($layoutSettings, 'messages.show_edited')} options={[{ value: 'on', label: t('common.show') }, { value: 'off', label: t('common.hide') }]} onchange={(v) => putLayoutSetting('messages.show_edited', v)} />
       </Row>
       <Row id="messages.link-previews" label={t('settings.messages.linkPreviews')} hint={t('settings.messages.linkPreviewsHint')}>
-        <Segmented label={t('settings.messages.linkPreviews')} size="sm" value={linkPreviews} options={[{ value: 'on', label: t('common.on') }, { value: 'known-only', label: t('settings.messages.knownSites') }, { value: 'off', label: t('common.off') }]} onchange={(v) => { linkPreviews = v; api.putAppSetting('links.previews', v).catch(() => {}) }} />
+        <Segmented label={t('settings.messages.linkPreviews')} size="sm" value={linkPreviews} options={[{ value: 'on', label: t('common.on') }, { value: 'known-only', label: t('settings.messages.knownSites') }, { value: 'off', label: t('common.off') }]} onchange={(v) => { linkPreviews = v; api.putAppSetting('links.previews', v).catch(() => {}); putPreviewMode(v as LinkPreviewMode) }} />
       </Row>
-    </Section>
-    <Section title={t('settings.messages.email')}>
       <Row id="messages.folded-mail" label={t('settings.messages.folded')} hint={t('settings.messages.foldedHint')}>
         <Segmented label={t('settings.messages.folded')} size="sm" value={messageSetting($layoutSettings, 'messages.mail_summaries')} options={[{ value: 'ai', label: t('settings.messages.aiSummary') }, { value: 'preview', label: t('settings.messages.firstLines') }, { value: 'off', label: t('settings.messages.senderOnly') }]} onchange={(v) => putLayoutSetting('messages.mail_summaries', v)} />
       </Row>
       <Row id="messages.model-threads" label={t('settings.models.feature.threads')} hint={t('settings.models.feature.threadsHint')}>
         <ModelChoice label={t('settings.models.feature.threads')} testid="threads" feature="threads" />
       </Row>
+    </Section>
+    <Section title={t('settings.messages.writing')}>
+      <Row id="messages.sending" label={t('settings.messages.sending')} hint={t('settings.messages.sendingHint')}>
+        <Segmented label={t('settings.messages.sending')} size="sm" value={messageSetting($layoutSettings, 'messages.enter_sends')} options={[{ value: 'enter', label: t('settings.messages.sends', { key: '↵' }) }, { value: 'mod', label: t('settings.messages.sends', { key: '⌘↵' }) }]} onchange={(v) => putLayoutSetting('messages.enter_sends', v)} />
+      </Row>
       <Row id="messages.default-reply" label={t('settings.messages.defaultReply')} hint={t('settings.messages.defaultReplyHint')}>
         <Segmented label={t('settings.messages.defaultReply')} size="sm" value={messageSetting($layoutSettings, 'messages.default_reply')} options={[{ value: 'reply', label: t('settings.messages.reply') }, { value: 'all', label: t('settings.messages.replyAll') }]} onchange={(v) => putLayoutSetting('messages.default_reply', v)} />
       </Row>
+    </Section>
+    <Section title={t('settings.messages.mailSending')}>
       <SettingFields fields={mailFields} />
       <Row id="messages.mail-delay-actions" label={t('settings.messages.mailDelayActions')} hint={t('settings.messages.mailDelayActionsHint')}>
         <Segmented label={t('settings.messages.mailDelayActions')} size="sm" value={settingValue(registry, 'mail.delay_actions')} options={[{ value: 'off', label: t('common.off') }, { value: 'on', label: t('common.on') }]} onchange={(v) => putRegistry('mail.delay_actions', v)} />
@@ -381,7 +381,7 @@
   {:else if id === 'layouts'}
     <Layouts />
   {:else if id === 'accounts'}
-    <Connections />
+    <Connections part="accounts" />
   {:else if id === 'organise'}
     <Sorting part="organise" />
     <SidebarSettings />
@@ -396,22 +396,25 @@
     <VoiceSettings />
   {:else if id === 'actions'}
     <Sorting part="actions" />
-    <div class="pb-4">
+    <Section title={t('settings.actions.writing')}>
       <Row id="actions.model-assistant" label={t('settings.models.feature.assistant')} hint={t('settings.models.feature.assistantHint')}>
         <ModelChoice label={t('settings.models.feature.assistant')} testid="assistant" feature="assistant" />
       </Row>
+    </Section>
+    <Section title={t('settings.actions.limits')}>
       <SettingFields fields={actionFields} />
-    </div>
+    </Section>
   {:else if id === 'content'}
     <Media />
   {:else if id === 'calendar'}
     <CalendarSettings />
   {:else if id === 'notifications'}
-    <Notifications />
+    <Notifications part="notifications" />
   {:else if id === 'privacy'}
     <Security />
   {:else if id === 'developer'}
     <div class="pt-4"><AiSetup part="developer" /></div>
     <div class="pt-2 pb-4"><SettingFields fields={developerFields} /></div>
+    <Connections part="developer" />
   {/if}
 {/snippet}

@@ -27,6 +27,8 @@ export const SETTING_SECTIONS = [
       { id: 'language', label: 'settings.language.label', keywords: ['locale', 'norsk', 'english'] },
       { id: 'startup-page', label: 'settings.startup.label', keywords: ['startup', 'launch', 'open', 'last page', 'home', 'oppstart'] },
       { id: 'panels', label: 'settings.panels.title', keywords: ['sidebar', 'list', 'details', 'panel', 'collapse', 'hide'] },
+      { id: 'tray', label: 'settings.tray.enabled', keywords: ['menu bar', 'tray', 'icon', 'status bar'] },
+      { id: 'close-to-tray', label: 'settings.tray.closeToTray', keywords: ['close', 'hide', 'quit', 'background'] },
       { id: 'shortcuts', label: 'settings.shortcuts.title', keywords: ['keys', 'keyboard', 'hotkey', 'rebind', 'shortcut'] }
     ]
   },
@@ -38,8 +40,6 @@ export const SETTING_SECTIONS = [
     settings: [
       { id: 'theme', label: 'settings.appearance.theme', keywords: ['dark', 'light', 'day', 'night'] },
       { id: 'background', label: 'settings.appearance.background', keywords: ['gradient', 'image', 'wallpaper'] },
-      { id: 'surface', label: 'settings.appearance.surface', keywords: ['glass', 'solid'] },
-      { id: 'frost', label: 'settings.appearance.frost', keywords: ['blur', 'tint'] },
       { id: 'accent', label: 'settings.appearance.accent', keywords: ['colour', 'color'] },
       { id: 'avatars', label: 'settings.appearance.avatars', keywords: ['avatar', 'photo', 'round', 'square', 'border', 'size'] },
       { id: 'presence', label: 'settings.appearance.motionFor', keywords: ['typing', 'presence', 'animation', 'entry'] }
@@ -55,13 +55,13 @@ export const SETTING_SECTIONS = [
       { id: 'timestamp-interval', label: 'settings.messages.timestampInterval' },
       { id: 'breaks', label: 'settings.messages.breaks', keywords: ['days', 'separator'] },
       { id: 'save-eyes', label: 'settings.messages.saveEyes', keywords: ['invert', 'white', 'dark'] },
-      { id: 'sending', label: 'settings.messages.sending', keywords: ['enter', 'send', 'send with', 'shift', 'cmd', 'new line'] },
       { id: 'collapse', label: 'settings.messages.collapse', keywords: ['long', 'fold'] },
       { id: 'emoji-size', label: 'settings.messages.emojiOnly' },
       { id: 'edited', label: 'settings.messages.edited' },
       { id: 'link-previews', label: 'settings.messages.linkPreviews', keywords: ['links', 'unfurl'] },
       { id: 'folded-mail', label: 'settings.messages.folded', keywords: ['summary', 'summaries'] },
       { id: 'model-threads', label: 'settings.models.feature.threads', keywords: ['model', 'ai', 'summary', 'summaries', 'thread', 'section'] },
+      { id: 'sending', label: 'settings.messages.sending', keywords: ['enter', 'send', 'send with', 'shift', 'cmd', 'new line'] },
       { id: 'default-reply', label: 'settings.messages.defaultReply', keywords: ['reply all'] },
       { id: 'mail-delay', label: 'settings.messages.mailDelay', keywords: ['undo', 'delay', 'countdown', 'seconds', 'send'] },
       { id: 'mail-notice', label: 'settings.messages.mailNotice', keywords: ['notification', 'template', 'countdown'] },
@@ -84,10 +84,6 @@ export const SETTING_SECTIONS = [
     keywords: ['connections', 'accounts', 'microsoft', 'google', 'slack', 'imap', 'teams', 'outlook', 'gmail'],
     settings: [
       { id: 'connections', label: 'settings.tab.connections', keywords: ['providers', 'tenants', 'workspaces', 'connect', 'new account'] },
-      { id: 'test-clients', label: 'settings.connections.testClients', keywords: ['mock', 'fake', 'debug'] },
-      { id: 'mock-state', label: 'settings.connections.mockState', keywords: ['mock', 'debug', 'error', 'offline', 'rate limit', 'expired'] },
-      { id: 'mock-replies', label: 'settings.connections.mockReplies', keywords: ['mock', 'debug', 'simulate', 'reply'] },
-      { id: 'mock-newsletters', label: 'settings.connections.mockNewsletters', keywords: ['mock', 'debug', 'simulate', 'newsletter', 'bot'] },
       { id: 'sync-interval', label: 'settings.connections.syncInterval', keywords: ['sync', 'poll'] },
       { id: 'live-interval', label: 'settings.connections.liveInterval', keywords: ['sync', 'live', 'push', 'socket'] },
       { id: 'history-days', label: 'settings.connections.historyDays', keywords: ['sync', 'history'] },
@@ -124,6 +120,8 @@ export const SETTING_SECTIONS = [
       { id: 'default-model', label: 'settings.ai.defaultModel', fallback: 'connection', keywords: ['model', 'default'] },
       { id: 'claude-model', label: 'settings.ai.claudeModel', keywords: ['claude', 'model', 'default'] },
       { id: 'ollama-host', label: 'settings.ai.ollamaHost', keywords: ['ollama', 'host', 'address', 'url'] },
+      { id: 'ai-timeout', label: 'settings.ai.timeout', keywords: ['timeout', 'seconds', 'ai'] },
+      { id: 'summary-concurrency', label: 'settings.ai.summaryConcurrency', keywords: ['summaries', 'parallel', 'concurrency'] },
       { id: 'summaries', label: 'settings.summaries.title', keywords: ['summary', 'summaries', 'summarise', 'summarize', 'format', 'length', 'focus'] },
       { id: 'runs', label: 'settings.assistant.runs', keywords: ['cost', 'history'] }
     ]
@@ -150,7 +148,7 @@ export const SETTING_SECTIONS = [
     keywords: ['actions', 'automation', 'rules', 'workflow'],
     settings: [
       { id: 'enabled', label: 'settings.actions.enabled', keywords: ['switch', 'automation'] },
-      { id: 'run', label: 'settings.sorting.title', keywords: ['resort', 'recent mail'] },
+      { id: 'run', label: 'settings.actions.running', keywords: ['resort', 'recent mail'] },
       { id: 'model-assistant', label: 'settings.models.feature.assistant', keywords: ['model', 'ai', 'assistant', 'template', 'write'] },
       { id: 'send-limit', label: 'settings.actions.sendLimit', keywords: ['hourly', 'limit', 'sends'] },
       { id: 'receipt-batch', label: 'settings.actions.receiptBatch', keywords: ['receipts', 'batch'] },
@@ -171,7 +169,6 @@ export const SETTING_SECTIONS = [
       { id: 'opens-on', label: 'settings.media.opensOn', keywords: ['picker', 'trending', 'favourites'] },
       { id: 'max-size', label: 'settings.media.largest', keywords: ['megabytes', 'size'] },
       { id: 'stickers', label: 'settings.media.stickers', keywords: ['transparent'] },
-      { id: 'previews', label: 'settings.media.linksTitle', keywords: ['links'] },
       { id: 'library', label: 'settings.media.libraryTitle', keywords: ['emoji', 'images', 'upload'] }
     ]
   },
@@ -197,9 +194,7 @@ export const SETTING_SECTIONS = [
       { id: 'calendar', label: 'settings.notifications.calendar', keywords: ['event', 'meeting', 'soon'] },
       { id: 'reminders', label: 'settings.notifications.reminders', keywords: ['remind', 'later'] },
       { id: 'sends', label: 'settings.notifications.sends', keywords: ['send', 'undo', 'draft'] },
-      { id: 'sync', label: 'settings.notifications.sync', keywords: ['sync', 'consent', 'failed', 'connection'] },
-      { id: 'tray', label: 'settings.tray.enabled', keywords: ['menu bar', 'tray', 'icon', 'status bar'] },
-      { id: 'close-to-tray', label: 'settings.tray.closeToTray', keywords: ['close', 'hide', 'quit', 'background'] }
+      { id: 'sync', label: 'settings.notifications.sync', keywords: ['sync', 'consent', 'failed', 'connection'] }
     ]
   },
   {
@@ -223,10 +218,12 @@ export const SETTING_SECTIONS = [
       { id: 'plugin-home', label: 'settings.ai.pluginHome', keywords: ['mcp', 'home', 'data', 'mock', 'folder'] },
       { id: 'plugin-mock', label: 'settings.ai.pluginMock', keywords: ['mcp', 'mock', 'debug', 'test'] },
       { id: 'cli', label: 'settings.ai.cli', keywords: ['path', 'terminal'] },
-      { id: 'ai-timeout', label: 'settings.ai.timeout', keywords: ['timeout', 'seconds', 'ai'] },
-      { id: 'summary-concurrency', label: 'settings.ai.summaryConcurrency', keywords: ['summaries', 'parallel', 'concurrency'] },
       { id: 'launch-card', label: 'settings.developer.launchCard', keywords: ['window', 'splash', 'launch', 'size'] },
-      { id: 'mock-home', label: 'settings.developer.mockHome', keywords: ['mock', 'home', 'test', 'dev', 'chatnip-mock'] }
+      { id: 'mock-home', label: 'settings.developer.mockHome', keywords: ['mock', 'home', 'test', 'dev', 'chatnip-mock'] },
+      { id: 'test-clients', label: 'settings.connections.testClients', keywords: ['mock', 'fake', 'debug'] },
+      { id: 'mock-state', label: 'settings.connections.mockState', keywords: ['mock', 'debug', 'error', 'offline', 'rate limit', 'expired'] },
+      { id: 'mock-replies', label: 'settings.connections.mockReplies', keywords: ['mock', 'debug', 'simulate', 'reply'] },
+      { id: 'mock-newsletters', label: 'settings.connections.mockNewsletters', keywords: ['mock', 'debug', 'simulate', 'newsletter', 'bot'] }
     ]
   }
 ] as const satisfies readonly SettingSectionEntry[]
@@ -307,7 +304,18 @@ export const MOVED_ANCHORS: Record<string, string> = {
   'ai.model-scripts': ACTIONS_PATH,
   'ai.model-receipts': actionHref('builtin:receipts', 'ai'),
   'ai.model-assistant': settingHref('actions.model-assistant'),
-  'ai.model-voice': settingHref('voice.model-voice')
+  'ai.model-voice': settingHref('voice.model-voice'),
+  'notifications.tray': settingHref('general.tray'),
+  'notifications.close-to-tray': settingHref('general.close-to-tray'),
+  'developer.ai-timeout': settingHref('ai.ai-timeout'),
+  'developer.summary-concurrency': settingHref('ai.summary-concurrency'),
+  'accounts.test-clients': settingHref('developer.test-clients'),
+  'accounts.mock-state': settingHref('developer.mock-state'),
+  'accounts.mock-replies': settingHref('developer.mock-replies'),
+  'accounts.mock-newsletters': settingHref('developer.mock-newsletters'),
+  'content.previews': settingHref('messages.link-previews'),
+  'appearance.surface': settingHref('appearance'),
+  'appearance.frost': settingHref('appearance')
 }
 
 export function movedAnchor(hash: string): string | null {
@@ -347,7 +355,7 @@ export interface SettingHit {
   sectionLabel: string
 }
 
-export const MOCK_SETTINGS = ['accounts.test-clients', 'accounts.mock-state', 'accounts.mock-replies', 'accounts.mock-newsletters', 'developer.plugin-mock', 'developer.mock-home'] as const satisfies readonly SettingAnchor[]
+export const MOCK_SETTINGS = ['developer.test-clients', 'developer.mock-state', 'developer.mock-replies', 'developer.mock-newsletters', 'developer.plugin-mock', 'developer.mock-home'] as const satisfies readonly SettingAnchor[]
 
 export function searchSettings(query: string, translate: (key: MessageKey) => string, mock = true): SettingHit[] {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
