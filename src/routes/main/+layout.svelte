@@ -48,6 +48,9 @@
     activeTag,
     openAdjacent,
     openTag,
+    inboxRows,
+    itemConversations,
+    type InboxItem,
     type InboxView
   } from '$lib/inbox'
   import { get } from 'svelte/store'
@@ -322,8 +325,14 @@
       key: 'e',
       description: 'app.shortcut.markDone',
       category: 'app.shortcutCategory.inbox',
-      action: () => {
-        markDone(targetIds(focusedItem()), get(inboxView) !== 'done')
+      action: async () => {
+        const ids = targetIds(focusedItem())
+        const rows = get(inboxRows)
+        const marked = (row: InboxItem) => itemConversations(row).some((c) => ids.includes(c.id))
+        const open = rows.findIndex((row) => itemPath(row) === page.url.pathname)
+        const target = open >= 0 && marked(rows[open]) ? (rows.slice(open + 1).find((row) => !marked(row)) ?? rows.slice(0, open).reverse().find((row) => !marked(row))) : undefined
+        await markDone(ids, get(inboxView) !== 'done')
+        if (target && !modalOpen() && !get(inboxSheet)) goto(itemPath(target))
       }
     })
     registerShortcut({
