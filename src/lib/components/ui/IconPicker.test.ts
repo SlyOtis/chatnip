@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest'
 import { render, screen, fireEvent, cleanup } from '@testing-library/svelte'
 import IconPicker from './IconPicker.svelte'
 import { t } from '$lib/i18n.svelte'
@@ -7,6 +7,10 @@ vi.mock('$lib/icons', () => ({
   loadIconBank: () => Promise.resolve(['lucide:folder', 'lucide:star']),
   searchIcons: (names: string[]) => names
 }))
+
+beforeAll(() => {
+  Element.prototype.scrollIntoView = () => {}
+})
 
 afterEach(() => cleanup())
 
@@ -37,5 +41,19 @@ describe('IconPicker reset entry', () => {
     render(IconPicker, { props: { value: 'lucide:star', fallback: 'lucide:folder', onresult, onclose: () => {} }, context: inDialog })
     await fireEvent.click(reset()!)
     expect(onresult).toHaveBeenCalledWith({ value: null })
+  })
+})
+
+describe('IconPicker inline pick', () => {
+  it('hands the icon to onpick then closes when there is no onresult', async () => {
+    const calls: string[] = []
+    const onpick = vi.fn(() => calls.push('pick'))
+    const onclose = vi.fn(() => calls.push('close'))
+    render(IconPicker, { props: { value: null, onpick, onclose }, context: inDialog })
+    const options = await screen.findAllByTestId('icon-option')
+    await fireEvent.click(options.find((option) => option.getAttribute('data-value') === 'lucide:star')!)
+    expect(onpick).toHaveBeenCalledWith('lucide:star')
+    expect(onclose).toHaveBeenCalledTimes(1)
+    expect(calls).toEqual(['pick', 'close'])
   })
 })

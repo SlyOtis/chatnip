@@ -32,7 +32,7 @@
     onresult?: (result: { value: string | null }) => void
   }
 
-  let { label, value = null, fallback, resetLabel, options, at = null, onpick, onclose, onresult }: Props = $props()
+  let { label, value = null, fallback, resetLabel, options, onpick, onclose, onresult }: Props = $props()
 
   const inDialog = getContext<boolean | undefined>('dialog') === true
   const LIMIT = 200
@@ -82,7 +82,12 @@
   })
 
   function pick(next: string | null) {
-    onresult?.({ value: next })
+    if (onresult) {
+      onresult({ value: next })
+      return
+    }
+    onpick?.(next)
+    onclose?.()
   }
 
   function columns(): number {
