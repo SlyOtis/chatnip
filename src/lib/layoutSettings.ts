@@ -60,6 +60,10 @@ export function sectionNameKey(section: string): string {
   return `list.section.${slug(section)}.name`
 }
 
+export function personSeparateKey(id: string): string {
+  return `list.person.${slug(id)}.separate`
+}
+
 export function groupExpandedKey(id: string): string {
   return `list.group.${slug(id)}.expanded`
 }

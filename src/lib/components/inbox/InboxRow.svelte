@@ -103,7 +103,12 @@
             {/if}
           </span>
         {:else}
-          <span class="font-mono text-[11px] {unread ? 'text-accent' : 'text-ink-3'}">{rowDate(itemActivity(item))}</span>
+          <span class="flex items-center gap-1.5">
+            {#if (item.kind === 'person' || item.kind === 'merged') && conversations.length > 1}
+              <span data-testid="inbox-row-count" class="font-mono text-[11px] {unread ? 'text-accent' : 'text-ink-3'}" title={t('conversation.title.conversations', { count: conversations.length })} aria-label={t('conversation.title.conversations', { count: conversations.length })}>{conversations.length}</span>
+            {/if}
+            <span class="font-mono text-[11px] {unread ? 'text-accent' : 'text-ink-3'}">{rowDate(itemActivity(item))}</span>
+          </span>
         {/if}
       </span>
     </div>

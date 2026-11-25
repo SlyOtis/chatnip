@@ -68,6 +68,8 @@ export default {
   'inbox.collapseGroup': 'Collapse {name}',
   'inbox.ungroupTitle': 'Take out of this group',
   'inbox.ungroup': 'Ungroup {name}',
+  'inbox.separate': 'Show emails of {name} as separate rows',
+  'inbox.groupPerson': 'Group the emails of {name}',
   'inbox.toast.grouped': 'Grouped',
   'inbox.toast.ungrouped': 'Ungrouped',
   'inbox.toast.ungroup': 'Ungroup',

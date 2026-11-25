@@ -7,7 +7,7 @@ import { AVATAR_FACES, chatAvatar, personAvatar, userAvatar, type AvatarSource }
 import { groupsStore, groupConversationIds } from '$lib/tauri/groups'
 import type { Conversation, Group, GroupSort, MergeGroup, Tag, Person, SidebarSection } from '$lib/tauri/types'
 import * as api from '$lib/tauri/api'
-import { layoutSettings, putLayoutSetting, sectionCollapsedKey, sectionNameKey, sidebarLayout, slug, sortKey, sortOrder, toggleFlag } from '$lib/layoutSettings'
+import { flag, layoutSettings, personSeparateKey, putLayoutSetting, sectionCollapsedKey, sectionNameKey, sidebarLayout, slug, sortKey, sortOrder, toggleFlag } from '$lib/layoutSettings'
 import type { SidebarEntry, SidebarLayout } from '$lib/tauri/types'
 import { activeInbox, inboxGroupIds, inboxesStore, inboxMembership } from '$lib/inboxes'
 import { mergeTree, type MergeTree } from '$lib/merge'
@@ -248,7 +248,8 @@ export function groupItems(
   sections: SidebarSection[],
   preference: 'recent' | 'unread' | 'alphabetical' = 'recent',
   order: ((a: InboxItem, b: InboxItem) => number) | null = null,
-  tree: MergeTree = { clusters: new Map(), parents: new Map(), names: new Map(), ids: new Map() }
+  tree: MergeTree = { clusters: new Map(), parents: new Map(), names: new Map(), ids: new Map() },
+  settings: Record<string, string> = {}
 ): InboxGroup[] {
   const sort = order ?? byPreference(preference)
   const ownerOf = new Map<string, Person>()
@@ -264,7 +265,7 @@ export function groupItems(
   const grouped = new Set<string>()
   for (const person of people) {
     const owned = conversations.filter((c) => ownerOf.get(c.id)?.id === person.id && !isTeam(c))
-    if (owned.length === 0) continue
+    if (owned.length === 0 || flag(settings, personSeparateKey(person.id))) continue
     for (const c of owned) grouped.add(c.id)
     personItems.push({ kind: 'person', person, conversations: owned })
   }
@@ -379,7 +380,7 @@ export const inboxGroups = derived(
       const out: InboxGroup[] = []
       const flat = (list: Conversation[]): InboxItem[] => {
         const seen = new Set<string>()
-        return groupItems(list, $people, [], $preference, null, $tree).flatMap((g) => g.rows).filter((item) => !seen.has(itemId(item)) && seen.add(itemId(item)))
+        return groupItems(list, $people, [], $preference, null, $tree, $layout).flatMap((g) => g.rows).filter((item) => !seen.has(itemId(item)) && seen.add(itemId(item)))
       }
       const own = (groupId: string) => {
         const all = groupConversationIds($groups, groupId)
@@ -422,7 +423,7 @@ export const inboxGroups = derived(
     const live = liveFor(view, inbox, $label)
     const inboxSort = inbox && !$group ? sortOrder($layout[sortKey(inbox)]) : null
     const order = $group && $groupSort ? byGroupSort($groupSort.sort, $groupSort.direction) : inboxSort ? byGroupSort(inboxSort.sort, inboxSort.direction) : null
-    return groupItems(live, $people, $sections, $preference, order, $tree)
+    return groupItems(live, $people, $sections, $preference, order, $tree, $layout)
   }
 )
 
@@ -430,9 +431,9 @@ export type MergedItem = Extract<InboxItem, { kind: 'merged' }>
 
 const mergedEntries = (item: InboxItem): [string, MergedItem][] => (item.kind === 'merged' ? [[item.id, item], ...item.members.flatMap(mergedEntries)] : [])
 
-export const mergedItems = derived([conversationsStore, peopleStore, mergeTreeStore], ([$conversations, $people, $tree]) =>
+export const mergedItems = derived([conversationsStore, peopleStore, mergeTreeStore, layoutSettings], ([$conversations, $people, $tree, $layout]) =>
   new Map(
-    groupItems($conversations.data.filter((c) => !c.deleted_at), $people, [], 'recent', null, $tree)
+    groupItems($conversations.data.filter((c) => !c.deleted_at), $people, [], 'recent', null, $tree, $layout)
       .flatMap((group) => group.rows)
       .flatMap(mergedEntries)
   )

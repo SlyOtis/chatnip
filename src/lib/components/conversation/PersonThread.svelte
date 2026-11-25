@@ -3,11 +3,14 @@
   import { collapsedSections, holdTimeline, splitSections } from '$lib/sections.svelte'
   import SectionHeader from './messages/SectionHeader.svelte'
   import SectionSummaryCard from './messages/SectionSummaryCard.svelte'
+  import { goto } from '$app/navigation'
+  import { conversationHref } from '$lib/tauri/conversations'
   import { onMount, setContext, untrack } from 'svelte'
   import { listen } from '@tauri-apps/api/event'
   import { api, composerOpen, conversationsStore, conversationStore, peopleStore, profileStore, providersStore, readStore } from '$lib/tauri'
   import type { Message, Person } from '$lib/tauri/types'
-  import { composerSize, holdPane, loadMergeGroups, mergedItems, rowModel, selectConversation, selectPerson } from '$lib/inbox'
+  import { composerSize, holdPane, loadMergeGroups, mergedItems, rowModel, selectConversation, selectPerson, unmergeItem } from '$lib/inbox'
+  import { personSeparateKey, putLayoutSetting } from '$lib/layoutSettings'
   import { messageHref } from '$lib/messageLink'
   import { holdConversationPanel } from '$lib/shell.svelte'
   import { DraggableEdge } from 'sly-svelte-pane'
@@ -49,6 +52,17 @@
   const providerById = $derived(new Map($providersStore.data.map((p) => [p.id, p])))
   const timestampInterval = $derived($profileStore.data?.settings?.message_timestamp_interval || 5)
   const title = $derived(mergedRow?.title ?? person?.display_name ?? null)
+
+  async function ungroup() {
+    if (merged) {
+      const group = merged
+      for (const member of group.members) await unmergeItem(member, group)
+      await goto(conversationHref(group.id))
+    } else if (person && latest) {
+      await putLayoutSetting(personSeparateKey(person.id), 'true')
+      await goto(conversationHref(latest.id))
+    }
+  }
 
   $effect(() => {
     if (fromStore) person = fromStore
@@ -176,7 +190,7 @@
     style:--composer-track={!latest || !writable ? '0px' : 'clamp(var(--composer-size-min), var(--composer-size), var(--composer-size-max))'}
     style:grid-template-rows={writable ? 'auto minmax(0, 1fr) auto var(--composer-track)' : 'auto minmax(0, 1fr) 0px 0px'}
   >
-    <div class="relative z-0 min-w-0"><TitleBar {person} merged={mergedRow} mergeGroupId={merged?.groupId ?? null} personConversations={conversations} /></div>
+    <div class="relative z-0 min-w-0"><TitleBar {person} merged={mergedRow} mergeGroupId={merged?.groupId ?? null} personConversations={conversations} onungroup={merged || (person && conversations.length > 1) ? ungroup : undefined} /></div>
     <div class="relative z-10 min-h-0 overflow-hidden bg-paper">
       {#if loading && messages.length === 0}
         <EmptySpinner />

@@ -2,14 +2,14 @@
   import Icon from '@iconify/svelte'
   import { goto } from '$app/navigation'
   import { tick } from 'svelte'
-  import { conversationStore, conversationsStore, tagsStore, splitsStore, sidebarSectionsStore, unreadOnlyStore, casesStore, openCasePicker, openChatDetails, putChatMode, api } from '$lib/tauri'
+  import { conversationStore, conversationsStore, tagsStore, splitsStore, sidebarSectionsStore, unreadOnlyStore, casesStore, peopleStore, openCasePicker, openChatDetails, putChatMode, api } from '$lib/tauri'
   import { memberships } from '$lib/tauri/cases'
   import { Button, ColourSwatch, Field, IconButton, IconPicker, Kbd, MenuItem, TagMark } from '$lib/components/ui'
   import { surfaceStyle } from '$lib/appearance'
   import { contentSrc, readFileAsBase64 } from '$lib/media'
   import { showTooltip } from '$lib/tooltip'
   import TaggedList from './TaggedList.svelte'
-  import { layoutSettings, putLayoutSetting, sectionBackgroundKey, sectionBlendKey, sectionFitKey, sectionIconKey, sectionNameKey } from '$lib/layoutSettings'
+  import { layoutSettings, personSeparateKey, putLayoutSetting, sectionBackgroundKey, sectionBlendKey, sectionFitKey, sectionIconKey, sectionNameKey } from '$lib/layoutSettings'
   import { ensureIcons } from '$lib/icons'
   import { FEATURES } from '$lib/settings'
   import { anchored, boxOf, pointBox, sheetAnchor, type Box } from '$lib/popover'
@@ -60,6 +60,7 @@
   $effect(() => {
     if (!$inboxSheet) sheetMember = null
   })
+  const separated = $derived(focused?.kind === 'conversation' ? ($peopleStore.find((p) => p.id === focused.conversation.person_id || p.conversation_ids.includes(focused.conversation.id)) ?? null) : null)
   const currentId = $derived($conversationStore.data?.id ?? null)
   let list = $state<HTMLDivElement | null>(null)
   $effect(() => {
@@ -486,6 +487,18 @@
         {/if}
         {#if single}
           <MenuItem testid="inbox-sheet-edit" icon="lucide:pencil" onclick={() => act(() => openChatDetails(single.id))}>{t('common.edit')}</MenuItem>
+        {/if}
+        {#if focused.kind === 'merged'}
+          {@const group = focused}
+          <MenuItem testid="inbox-sheet-ungroup" icon="lucide:ungroup" onclick={() => act(async () => { for (const member of group.members) await unmergeItem(member, group); notify(t('inbox.toast.ungrouped'), null) })}>{t('inbox.ungroup', { name: itemName(focused) })}</MenuItem>
+        {/if}
+        {#if focused.kind === 'person' && itemConversations(focused).length > 1}
+          {@const person = focused.person}
+          <MenuItem testid="inbox-sheet-ungroup-person" icon="lucide:ungroup" onclick={() => act(async () => { await putLayoutSetting(personSeparateKey(person.id), 'true'); notify(t('inbox.toast.ungrouped'), null) })}>{t('inbox.separate', { name: itemName(focused) })}</MenuItem>
+        {/if}
+        {#if separated && flag($layoutSettings, personSeparateKey(separated.id))}
+          {@const person = separated}
+          <MenuItem testid="inbox-sheet-group-person" icon="lucide:group" onclick={() => act(async () => { await putLayoutSetting(personSeparateKey(person.id), null); notify(t('inbox.toast.grouped'), null) })}>{t('inbox.groupPerson', { name: person.display_name })}</MenuItem>
         {/if}
         <MenuItem testid="inbox-sheet-delete" icon="lucide:trash-2" keys="#" danger onclick={() => act(() => remove(targetIds(focused), $conversationsStore.data))}>{itemConversations(focused).every((c) => !!c.deleted_at) ? t('inbox.restore') : t('common.delete')}</MenuItem>
         <div class="menu-sep"></div>

@@ -79,6 +79,28 @@ async fn rows_show_people_and_chats_each_with_an_avatar() {
 }
 
 #[tokio::test]
+async fn a_row_shows_its_conversation_count_only_for_people_and_merged_rows_above_one() {
+    let app = App::fresh().await;
+    app.see(&tid("inbox-row")).await;
+    let counts = app
+        .js("return [...document.querySelectorAll('[data-testid=\"inbox-row\"]')].map((r) => { const c = r.querySelector('[data-testid=\"inbox-row-count\"]'); return { kind: r.dataset.kind, id: r.dataset.id, count: c ? c.textContent.trim() : null } })")
+        .await;
+    let rows = counts.as_array().cloned().unwrap_or_default();
+    assert!(!rows.is_empty(), "no rows");
+    for r in &rows {
+        let kind = r["kind"].as_str().unwrap_or_default();
+        if let Some(text) = r["count"].as_str() {
+            assert!(kind == "person" || kind == "merged", "a {} row shows a count: {}", kind, r);
+            let n: u32 = text.parse().unwrap_or_else(|_| panic!("count is not a number: {}", r));
+            assert!(n > 1, "a count of {} is shown: {}", n, r);
+        }
+    }
+    for id in row_ids(&app, "conversation").await {
+        assert!(!app.exists(&in_row(&id, "inbox-row-count")).await, "chat row {} shows a count", id);
+    }
+}
+
+#[tokio::test]
 async fn clicking_the_name_of_a_chat_opens_it() {
     let app = App::fresh().await;
     let id = row_ids(&app, "conversation").await[0].clone();

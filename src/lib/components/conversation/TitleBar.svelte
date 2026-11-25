@@ -28,9 +28,10 @@
     merged?: RowModel | null;
     mergeGroupId?: string | null;
     personConversations?: Conversation[];
+    onungroup?: () => void;
   }
 
-  let { person = null, merged = null, mergeGroupId = null, personConversations = [] }: Props = $props();
+  let { person = null, merged = null, mergeGroupId = null, personConversations = [], onungroup }: Props = $props();
 
   const conversation = $derived($conversationStore.data);
   const provider = $derived(conversation?.providers?.[0] ?? null);
@@ -175,6 +176,9 @@
       {/if}
     </div>
     <div class="flex h-7 shrink-0 items-center gap-0.5 opacity-60 group-hover/bar:opacity-100 focus-within:opacity-100">
+      {#if onungroup}
+        <IconButton testid="chat-ungroup" icon="lucide:ungroup" label={t('inbox.ungroupTitle')} onclick={onungroup} />
+      {/if}
       <IconButton testid="chat-done" icon={done ? 'lucide:archive-restore' : 'lucide:check'} label={done ? t('conversation.title.moveToInbox') : t('conversation.title.done')} keys="E" onclick={() => markDone(targetIds, !done)} />
       <IconButton testid="chat-snooze" icon="lucide:clock" label={t('conversation.title.snooze')} keys="H" onclick={(e) => { sheetAnchor.set(boxOf(e.currentTarget)); inboxSheet.set('snooze') }} />
       <IconButton testid="chat-tag" icon="lucide:tag" label={t('conversation.title.tag')} keys="L" onclick={(e) => { sheetAnchor.set(boxOf(e.currentTarget)); inboxSheet.set('tag') }} />
