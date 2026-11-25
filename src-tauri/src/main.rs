@@ -563,6 +563,8 @@ pub fn app_builder() -> tauri::Builder<tauri::Wry> {
             commands_voice::get_voice_setup,
             commands_voice::post_voice_setup,
             commands_voice::delete_voice_setup,
+            commands_voice::post_voice_link,
+            commands_voice::delete_voice_link,
             commands_voice::post_voice,
             commands_voice::delete_voice,
         ];

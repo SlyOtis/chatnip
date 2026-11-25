@@ -266,7 +266,7 @@ async fn every_registry_text_field_round_trips_after_reload() {
 #[tokio::test]
 async fn every_choice_round_trips_after_reload() {
     let app = App::fresh().await;
-    let segmented: [(&str, &str, &str, &str); 12] = [
+    let segmented: [(&str, &str, &str, &str); 11] = [
         ("messages", "messages.save-eyes", "on", "messages.save_eyes"),
         ("messages", "messages.sending", "mod", "messages.enter_sends"),
         ("messages", "messages.collapse", "30", "messages.collapse_lines"),
@@ -278,7 +278,6 @@ async fn every_choice_round_trips_after_reload() {
         ("messages", "messages.mail-delay-actions", "on", "mail.delay_actions"),
         ("messages", "messages.mail-quit", "send", "mail.quit_policy"),
         ("voice", "voice.language", "no", "voice.language"),
-        ("voice", "voice.cleanup", "off", "voice.cleanup"),
     ];
     let dialogs: [(&str, &str, &str); 3] = [("messages", "messages.breaks", "180"), ("messages", "messages.timestamp-interval", "30"), ("privacy", "privacy.idle", "5")];
     for section in ["messages", "voice", "content", "privacy"] {
@@ -470,13 +469,18 @@ async fn the_voice_section_shows_switched_off_then_needs_setup_without_downloadi
     let setup = app.engine("get_voice_setup", json!({})).await.unwrap();
     assert_eq!(setup["ready"], json!(false));
     let choices = setup["choices"].as_array().unwrap();
-    assert_eq!(choices.len(), 6);
+    assert_eq!(choices.len(), 8);
     for choice in choices {
         let mut keys: Vec<&str> = choice.as_object().unwrap().keys().map(String::as_str).collect();
         keys.sort();
-        assert_eq!(keys, ["good_for", "name", "path", "present", "recommended", "selected", "size", "url"]);
+        assert_eq!(keys, ["file", "good_for", "name", "path", "present", "recommended", "selected", "size", "url"]);
         assert_eq!(choice["present"], json!(false));
     }
+    let mut files: Vec<&str> = choices.iter().map(|c| c["file"].as_str().unwrap()).collect();
+    files.sort();
+    files.dedup();
+    assert_eq!(files.len(), 8, "two choices share a file");
+    assert_eq!(choices.iter().filter(|c| c["url"].as_str().unwrap().contains("NbAiLab/")).count(), 2);
     let recommended: Vec<&Value> = choices.iter().filter(|c| c["recommended"] == json!(true)).collect();
     assert_eq!(recommended.len(), 1, "exactly one choice is recommended");
     assert_eq!(recommended[0]["selected"], json!(true), "the recommended choice is selected on a fresh app");
@@ -501,6 +505,49 @@ async fn the_voice_section_shows_switched_off_then_needs_setup_without_downloadi
     app.see(&state).await;
     toggle(&app, "voice.enabled").await;
     settled(&app, "voice.enabled", "false").await;
+}
+
+#[tokio::test]
+async fn a_speech_model_link_is_added_refused_when_wrong_and_removed() {
+    let app = App::fresh().await;
+    let url = "https://huggingface.co/someone/some-model/resolve/main/ggml-some.bin";
+    let added = app.engine("post_voice_link", json!({ "name": "Some model", "url": url })).await;
+    assert!(added.is_ok(), "a valid link was refused: {:?}", added);
+    let setup = app.engine("get_voice_setup", json!({})).await.unwrap();
+    let choices = setup["choices"].as_array().unwrap();
+    assert_eq!(choices.len(), 9);
+    let mine = choices.iter().find(|c| c["url"] == json!(url)).expect("the link is listed");
+    assert_eq!(mine["name"], json!("Some model"));
+    assert_eq!(mine["size"], json!(""));
+    assert_eq!(mine["file"], json!("someone--some-model--ggml-some.bin"));
+    assert_eq!(mine["present"], json!(false));
+    assert!(app.engine("post_voice_link", json!({ "name": "Again", "url": url })).await.is_err(), "a duplicate link was accepted");
+    assert!(app.engine("post_voice_link", json!({ "name": "Elsewhere", "url": "https://example.org/someone/some-model/resolve/main/m.bin" })).await.is_err(), "a non Hugging Face link was accepted");
+    assert!(app.engine("post_voice_link", json!({ "name": "Page", "url": "https://huggingface.co/someone/some-model/blob/main/m.bin" })).await.is_err(), "a page address was accepted");
+    assert!(app.engine("post_voice_link", json!({ "name": "  ", "url": "https://huggingface.co/someone/other/resolve/main/o.bin" })).await.is_err(), "an empty name was accepted");
+    assert_eq!(app.engine("get_voice_setup", json!({})).await.unwrap()["choices"].as_array().unwrap().len(), 9);
+    assert!(app.engine("delete_voice_link", json!({ "url": "https://huggingface.co/nobody/none/resolve/main/n.bin" })).await.is_err(), "an unknown link was removed");
+    let removed = app.engine("delete_voice_link", json!({ "url": url })).await;
+    assert!(removed.is_ok(), "the link was not removed: {:?}", removed);
+    let setup = app.engine("get_voice_setup", json!({})).await.unwrap();
+    let choices = setup["choices"].as_array().unwrap();
+    assert_eq!(choices.len(), 8);
+    assert!(choices.iter().all(|c| c["url"] != json!(url)));
+}
+
+#[tokio::test]
+async fn the_cleanup_section_is_disabled_and_points_to_the_ai_settings_without_a_connection() {
+    let app = App::fresh().await;
+    visit(&app, "voice").await;
+    let setup = app.engine("get_voice_setup", json!({})).await.unwrap();
+    assert_eq!(setup["cleanup_available"], json!(false), "the fresh app has a cleanup connection");
+    app.see(&tid("voice-open-ai")).await;
+    let script = "const buttons = [...document.getElementById('voice.cleanup').querySelectorAll('[role=radio]')]; return { count: buttons.length, enabled: buttons.filter((b) => !b.disabled).length }";
+    let found = app.js(script).await;
+    assert!(found["count"].as_u64().unwrap() > 0, "the cleanup options are missing");
+    assert_eq!(found["enabled"], json!(0), "a cleanup option is enabled without a connection");
+    app.click(&tid("voice-open-ai")).await;
+    app.wait_url(&href("ai.connection")).await;
 }
 
 #[tokio::test]

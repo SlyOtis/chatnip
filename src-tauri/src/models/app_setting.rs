@@ -57,6 +57,7 @@ pub const VOICE_CLEANUP: &str = "voice.cleanup";
 pub const VOICE_HOTKEY: &str = "voice.hotkey";
 pub const VOICE_MODEL_URL: &str = "voice.model_url";
 pub const VOICE_VAD_URL: &str = "voice.vad_url";
+pub const VOICE_LINKS: &str = "voice.links";
 pub const VOICE_DEBOUNCE_MS: &str = "voice.debounce_ms";
 pub const OLLAMA_HOST: &str = "ollama.host";
 pub const SUMMARIES_CONCURRENCY: &str = "summaries.concurrency";
@@ -96,7 +97,7 @@ pub const APPEARANCE_PREFIX: &str = "appearance.";
 pub const LAYOUT_PREFIXES: [&str; 4] = ["sidebar.", "list.", "messages.", "shortcuts."];
 pub const ACTION_MOCK_PREFIX: &str = "actions.mock.";
 pub const MAIL_IMAGES_PREFIX: &str = "mail.images.";
-pub const KEYS: [&str; 80] = [
+pub const KEYS: [&str; 81] = [
     NOTIFICATIONS_ENABLED,
     NOTIFICATIONS_MESSAGES,
     NOTIFICATIONS_MENTIONS,
@@ -160,6 +161,7 @@ pub const KEYS: [&str; 80] = [
     VOICE_HOTKEY,
     VOICE_MODEL_URL,
     VOICE_VAD_URL,
+    VOICE_LINKS,
     VOICE_DEBOUNCE_MS,
     OLLAMA_HOST,
     SUMMARIES_CONCURRENCY,
@@ -260,19 +262,23 @@ pub const MOVED_FEATURES: [(&str, &[&str]); 6] = [
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct WhisperSuggestion {
+    pub name: &'static str,
     pub repo: &'static str,
     pub file: &'static str,
+    pub cache: &'static str,
     pub size: &'static str,
     pub good_for: &'static str,
 }
 
-pub const WHISPER_SUGGESTIONS: [WhisperSuggestion; 6] = [
-    WhisperSuggestion { repo: "ggerganov/whisper.cpp", file: "ggml-large-v3-turbo-q5_0.bin", size: "547 MB", good_for: "The best balance of speed and accuracy" },
-    WhisperSuggestion { repo: "ggerganov/whisper.cpp", file: "ggml-large-v3-turbo-q8_0.bin", size: "833 MB", good_for: "The turbo model at higher precision" },
-    WhisperSuggestion { repo: "ggerganov/whisper.cpp", file: "ggml-large-v3-q5_0.bin", size: "1031 MB", good_for: "The most accurate multilingual model" },
-    WhisperSuggestion { repo: "ggerganov/whisper.cpp", file: "ggml-medium-q5_0.bin", size: "514 MB", good_for: "Accurate multilingual dictation on a lighter model" },
-    WhisperSuggestion { repo: "ggerganov/whisper.cpp", file: "ggml-small-q5_1.bin", size: "181 MB", good_for: "Quick dictation on machines with little memory" },
-    WhisperSuggestion { repo: "ggerganov/whisper.cpp", file: "ggml-base-q5_1.bin", size: "56 MB", good_for: "The fastest, for short and clear speech" },
+pub const WHISPER_SUGGESTIONS: [WhisperSuggestion; 8] = [
+    WhisperSuggestion { name: "ggml-large-v3-turbo-q5_0.bin", repo: "ggerganov/whisper.cpp", file: "ggml-large-v3-turbo-q5_0.bin", cache: "ggml-large-v3-turbo-q5_0.bin", size: "547 MB", good_for: "The best balance of speed and accuracy" },
+    WhisperSuggestion { name: "ggml-large-v3-turbo-q8_0.bin", repo: "ggerganov/whisper.cpp", file: "ggml-large-v3-turbo-q8_0.bin", cache: "ggml-large-v3-turbo-q8_0.bin", size: "833 MB", good_for: "The turbo model at higher precision" },
+    WhisperSuggestion { name: "ggml-large-v3-q5_0.bin", repo: "ggerganov/whisper.cpp", file: "ggml-large-v3-q5_0.bin", cache: "ggml-large-v3-q5_0.bin", size: "1031 MB", good_for: "The most accurate multilingual model" },
+    WhisperSuggestion { name: "ggml-medium-q5_0.bin", repo: "ggerganov/whisper.cpp", file: "ggml-medium-q5_0.bin", cache: "ggml-medium-q5_0.bin", size: "514 MB", good_for: "Accurate multilingual dictation on a lighter model" },
+    WhisperSuggestion { name: "ggml-small-q5_1.bin", repo: "ggerganov/whisper.cpp", file: "ggml-small-q5_1.bin", cache: "ggml-small-q5_1.bin", size: "181 MB", good_for: "Quick dictation on machines with little memory" },
+    WhisperSuggestion { name: "ggml-base-q5_1.bin", repo: "ggerganov/whisper.cpp", file: "ggml-base-q5_1.bin", cache: "ggml-base-q5_1.bin", size: "56 MB", good_for: "The fastest, for short and clear speech" },
+    WhisperSuggestion { name: "nb-whisper-large", repo: "NbAiLab/nb-whisper-large", file: "ggml-model-q5_0.bin", cache: "NbAiLab--nb-whisper-large--ggml-model-q5_0.bin", size: "1031 MB", good_for: "Trained for Norwegian" },
+    WhisperSuggestion { name: "nb-whisper-medium", repo: "NbAiLab/nb-whisper-medium", file: "ggml-model-q5_0.bin", cache: "NbAiLab--nb-whisper-medium--ggml-model-q5_0.bin", size: "514 MB", good_for: "Trained for Norwegian" },
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -620,8 +626,13 @@ mod tests {
 
     #[test]
     fn the_whisper_suggestions_are_distinct_ggml_files_and_include_the_default() {
-        let files: std::collections::HashSet<&str> = WHISPER_SUGGESTIONS.iter().map(|s| s.file).collect();
-        assert_eq!(files.len(), WHISPER_SUGGESTIONS.len(), "the file name is the cache key, so two choices may not share it");
+        let caches: std::collections::HashSet<&str> = WHISPER_SUGGESTIONS.iter().map(|s| s.cache).collect();
+        assert_eq!(caches.len(), WHISPER_SUGGESTIONS.len(), "the cache name is the cache key, so two choices may not share it");
+        assert!(WHISPER_SUGGESTIONS.iter().all(|s| !s.cache.contains('/')));
+        assert!(WHISPER_SUGGESTIONS.iter().filter(|s| s.repo == "ggerganov/whisper.cpp").all(|s| s.cache == s.file));
+        assert_eq!(WHISPER_SUGGESTIONS.iter().filter(|s| s.repo == "ggerganov/whisper.cpp").count(), 6);
+        assert!(WHISPER_SUGGESTIONS.iter().all(|s| !s.name.is_empty()));
+        assert!(AppSetting::allowed(VOICE_LINKS));
         assert!(WHISPER_SUGGESTIONS.iter().all(|s| s.file.starts_with("ggml-") && s.file.ends_with(".bin")));
         assert!(WHISPER_SUGGESTIONS.iter().all(|s| !s.repo.is_empty() && !s.size.is_empty() && !s.good_for.is_empty()));
         let default = get_default(VOICE_MODEL_URL).unwrap();

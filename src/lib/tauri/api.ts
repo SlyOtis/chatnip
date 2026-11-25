@@ -847,6 +847,12 @@ export async function postVoiceSetup(force = false): Promise<void> {
 export async function deleteVoiceSetup(): Promise<void> {
   return await invoke('delete_voice_setup')
 }
+export async function postVoiceLink(name: string, url: string): Promise<void> {
+  return await invoke('post_voice_link', { name, url })
+}
+export async function deleteVoiceLink(url: string): Promise<void> {
+  return await invoke('delete_voice_link', { url })
+}
 export async function postVoice(conversation_id?: string | null): Promise<string> {
   return await invoke('post_voice', { conversationId: conversation_id ?? null })
 }
