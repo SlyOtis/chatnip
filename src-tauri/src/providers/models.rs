@@ -1257,120 +1257,135 @@ async fn save_messages_to_db(
         let mut message = message.clone();
         crate::content::emoji::canonical_message(&mut message);
         let message = &message;
-        let message_id = get_or_create_message_id(pool, provider_id, &message.external_id).await?;
-        
-        // First message is the newest
-        if idx == 0 {
-            last_message_id = Some(message_id.clone());
-        }
-        
-        let user_id = User::upsert_from_response(pool, &message.sender).await?;
-        
-        // Create or update ProviderUser to link external ID to our user ID
-        let _ = ProviderUser::create_or_update(
-            pool,
-            user_id.clone(),
-            provider_id.to_string(),
-            message.sender.id.clone(), // This is the external provider ID
-        ).await;
-        
-        let recipients = |people: &Vec<crate::providers::traits::ResponseUser>| -> String {
-            serde_json::to_string(&people.iter().map(|p| serde_json::json!({ "name": p.display_name, "email": p.email })).collect::<Vec<_>>()).unwrap_or_else(|_| "[]".to_string())
-        };
-        let attachments = serde_json::to_string(
-            &message
-                .attachments
-                .iter()
-                .map(|a| crate::models::Attachment { id: a.external_id.clone(), name: a.name.clone(), content_type: a.content_type.clone(), size: a.size as i64, is_inline: a.content_id.is_some(), content_id: a.content_id.clone(), url: a.url.clone() })
-                .collect::<Vec<_>>(),
-        )
-        .unwrap_or_else(|_| "[]".to_string());
-        let edited_at = message.metadata.get("edited_at").and_then(|v| v.as_str()).map(String::from).unwrap_or_else(|| message.timestamp.to_rfc3339());
-        let deleted_at = message.metadata.get("deleted_at").and_then(|v| v.as_str()).map(String::from);
-        let mut stored = message.metadata.clone();
-        if let Some(mut event) = message.system_event() {
-            for person in event.people_mut() {
-                person.user_id = if person.external_id == message.sender.id {
-                    Some(user_id.clone())
-                } else {
-                    ProviderUser::find_by_external_id(pool, provider_id, &person.external_id).await?.map(|p| p.user_id)
-                };
+        let mut retried = false;
+        loop {
+            let message_id = get_or_create_message_id(pool, provider_id, &message.external_id).await?;
+            
+            // First message is the newest
+            if idx == 0 {
+                last_message_id = Some(message_id.clone());
             }
-            stored.insert("system".to_string(), serde_json::to_value(&event).unwrap_or(serde_json::Value::Null));
-        }
-        if let Some(serde_json::Value::Array(reactions)) = stored.get_mut("reactions") {
-            for reaction in reactions.iter_mut() {
-                let Some(user) = reaction["user"].as_str().filter(|u| !u.is_empty()).map(String::from) else { continue };
-                let name: Option<String> = sqlx::query_scalar::<_, Option<String>>("SELECT COALESCE(u.display_name, u.email) FROM provider_user pu JOIN user u ON u.id = pu.user_id WHERE pu.provider_id = ?1 AND pu.external_id = ?2")
-                    .bind(provider_id)
-                    .bind(&user)
-                    .fetch_optional(pool)
-                    .await
-                    .map_err(|e| format!("Failed to name who reacted: {}", e))?
-                    .flatten();
-                if let Some(name) = name {
-                    reaction["name"] = serde_json::Value::String(name);
+            
+            let user_id = User::upsert_from_response(pool, &message.sender).await?;
+            
+            // Create or update ProviderUser to link external ID to our user ID
+            let _ = ProviderUser::create_or_update(
+                pool,
+                user_id.clone(),
+                provider_id.to_string(),
+                message.sender.id.clone(), // This is the external provider ID
+            ).await;
+            
+            let recipients = |people: &Vec<crate::providers::traits::ResponseUser>| -> String {
+                serde_json::to_string(&people.iter().map(|p| serde_json::json!({ "name": p.display_name, "email": p.email })).collect::<Vec<_>>()).unwrap_or_else(|_| "[]".to_string())
+            };
+            let attachments = serde_json::to_string(
+                &message
+                    .attachments
+                    .iter()
+                    .map(|a| crate::models::Attachment { id: a.external_id.clone(), name: a.name.clone(), content_type: a.content_type.clone(), size: a.size as i64, is_inline: a.content_id.is_some(), content_id: a.content_id.clone(), url: a.url.clone() })
+                    .collect::<Vec<_>>(),
+            )
+            .unwrap_or_else(|_| "[]".to_string());
+            let edited_at = message.metadata.get("edited_at").and_then(|v| v.as_str()).map(String::from).unwrap_or_else(|| message.timestamp.to_rfc3339());
+            let deleted_at = message.metadata.get("deleted_at").and_then(|v| v.as_str()).map(String::from);
+            let mut stored = message.metadata.clone();
+            if let Some(mut event) = message.system_event() {
+                for person in event.people_mut() {
+                    person.user_id = if person.external_id == message.sender.id {
+                        Some(user_id.clone())
+                    } else {
+                        ProviderUser::find_by_external_id(pool, provider_id, &person.external_id).await?.map(|p| p.user_id)
+                    };
+                }
+                stored.insert("system".to_string(), serde_json::to_value(&event).unwrap_or(serde_json::Value::Null));
+            }
+            if let Some(serde_json::Value::Array(reactions)) = stored.get_mut("reactions") {
+                for reaction in reactions.iter_mut() {
+                    let Some(user) = reaction["user"].as_str().filter(|u| !u.is_empty()).map(String::from) else { continue };
+                    let name: Option<String> = sqlx::query_scalar::<_, Option<String>>("SELECT COALESCE(u.display_name, u.email) FROM provider_user pu JOIN user u ON u.id = pu.user_id WHERE pu.provider_id = ?1 AND pu.external_id = ?2")
+                        .bind(provider_id)
+                        .bind(&user)
+                        .fetch_optional(pool)
+                        .await
+                        .map_err(|e| format!("Failed to name who reacted: {}", e))?
+                        .flatten();
+                    if let Some(name) = name {
+                        reaction["name"] = serde_json::Value::String(name);
+                    }
                 }
             }
-        }
-        let metadata = serde_json::to_string(&stored).unwrap_or_else(|_| "{}".to_string());
-        let existing: Option<(bool, Option<String>, Option<String>, Option<String>)> = sqlx::query_as("SELECT is_read, content, summary, presentation FROM message WHERE id = ?1")
+            let metadata = serde_json::to_string(&stored).unwrap_or_else(|_| "{}".to_string());
+            let existing: Option<(bool, Option<String>, Option<String>, Option<String>)> = sqlx::query_as("SELECT is_read, content, summary, presentation FROM message WHERE id = ?1")
+                .bind(&message_id)
+                .fetch_optional(pool)
+                .await
+                .map_err(|e| format!("Failed to read message state: {}", e))?;
+            let is_read = message.is_read || (!read_from_provider && existing.as_ref().map(|(read, _, _, _)| *read).unwrap_or(false));
+            let presentation = existing.as_ref().and_then(|(_, _, _, presentation)| presentation.clone());
+            let summary = existing.and_then(|(_, content, summary, _)| if content.as_deref() == Some(message.content.as_str()) { summary } else { None });
+            let saved = sqlx::query(
+                r#"INSERT INTO message (
+                    id, provider_id, external_id, type,
+                    conversation_id, sender_id, sender_name, sender_email,
+                    content, content_type, subject, recipients, cc_recipients,
+                    is_read, has_attachments, attachments, thread_id, reply_to_id, metadata,
+                    created_datetime, last_modified_datetime, timestamp,
+                    cached_at, created_at, updated_at, provider_name,
+                    headers, origin_ip, origin_lat, origin_lon, origin_city, origin_country, deleted_datetime, summary, presentation
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35)
+                ON CONFLICT(id) DO UPDATE SET
+                    provider_id = excluded.provider_id, external_id = excluded.external_id, type = excluded.type,
+                    conversation_id = excluded.conversation_id, sender_id = excluded.sender_id, sender_name = excluded.sender_name, sender_email = excluded.sender_email,
+                    content = excluded.content, content_type = excluded.content_type, subject = excluded.subject, recipients = excluded.recipients, cc_recipients = excluded.cc_recipients,
+                    is_read = excluded.is_read, has_attachments = excluded.has_attachments, attachments = excluded.attachments, thread_id = excluded.thread_id, reply_to_id = excluded.reply_to_id, metadata = excluded.metadata,
+                    created_datetime = excluded.created_datetime, last_modified_datetime = excluded.last_modified_datetime, timestamp = excluded.timestamp,
+                    cached_at = excluded.cached_at, updated_at = excluded.updated_at, provider_name = excluded.provider_name,
+                    headers = excluded.headers, origin_ip = excluded.origin_ip, origin_lat = excluded.origin_lat, origin_lon = excluded.origin_lon, origin_city = excluded.origin_city, origin_country = excluded.origin_country, deleted_datetime = excluded.deleted_datetime, summary = excluded.summary, presentation = excluded.presentation"#
+            )
             .bind(&message_id)
-            .fetch_optional(pool)
-            .await
-            .map_err(|e| format!("Failed to read message state: {}", e))?;
-        let is_read = message.is_read || (!read_from_provider && existing.as_ref().map(|(read, _, _, _)| *read).unwrap_or(false));
-        let presentation = existing.as_ref().and_then(|(_, _, _, presentation)| presentation.clone());
-        let summary = existing.and_then(|(_, content, summary, _)| if content.as_deref() == Some(message.content.as_str()) { summary } else { None });
-        sqlx::query(
-            r#"INSERT OR REPLACE INTO message (
-                id, provider_id, external_id, type,
-                conversation_id, sender_id, sender_name, sender_email,
-                content, content_type, subject, recipients, cc_recipients,
-                is_read, has_attachments, attachments, thread_id, reply_to_id, metadata,
-                created_datetime, last_modified_datetime, timestamp,
-                cached_at, created_at, updated_at, provider_name,
-                headers, origin_ip, origin_lat, origin_lon, origin_city, origin_country, deleted_datetime, summary, presentation
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35)"#
-        )
-        .bind(&message_id)
-        .bind(provider_id)
-        .bind(&message.external_id)
-        .bind(format!("{:?}", message.r#type).to_lowercase())
-        .bind(conversation_id)
-        .bind(&user_id)
-        .bind(message.sender.display_name.as_deref().or(message.sender.email.as_deref()).unwrap_or("Unknown"))
-        .bind(&message.sender.email)
-        .bind(&message.content)
-        .bind(&message.content_type)
-        .bind(&message.subject)
-        .bind(recipients(&message.recipients))
-        .bind(recipients(&message.cc))
-        .bind(is_read)
-        .bind(!message.attachments.is_empty())
-        .bind(attachments)
-        .bind(&message.thread_id)
-        .bind(&message.reply_to_id)
-        .bind(metadata)
-        .bind(message.timestamp.to_rfc3339())
-        .bind(&edited_at)
-        .bind(message.timestamp.to_rfc3339())
-        .bind(&now)
-        .bind(&now)
-        .bind(&now)
-        .bind(provider_name)
-        .bind(&message.headers)
-        .bind(message.origin.as_ref().and_then(|o| o.ip.clone()))
-        .bind(message.origin.as_ref().and_then(|o| o.lat))
-        .bind(message.origin.as_ref().and_then(|o| o.lon))
-        .bind(message.origin.as_ref().and_then(|o| o.city.clone()))
-        .bind(message.origin.as_ref().and_then(|o| o.country.clone()))
-        .bind(&deleted_at)
-        .bind(&summary)
-        .bind(&presentation)
-        .execute(pool)
-        .await
-        .map_err(|e| format!("Failed to save message: {}", e))?;
+            .bind(provider_id)
+            .bind(&message.external_id)
+            .bind(format!("{:?}", message.r#type).to_lowercase())
+            .bind(conversation_id)
+            .bind(&user_id)
+            .bind(message.sender.display_name.as_deref().or(message.sender.email.as_deref()).unwrap_or("Unknown"))
+            .bind(&message.sender.email)
+            .bind(&message.content)
+            .bind(&message.content_type)
+            .bind(&message.subject)
+            .bind(recipients(&message.recipients))
+            .bind(recipients(&message.cc))
+            .bind(is_read)
+            .bind(!message.attachments.is_empty())
+            .bind(attachments)
+            .bind(&message.thread_id)
+            .bind(&message.reply_to_id)
+            .bind(metadata)
+            .bind(message.timestamp.to_rfc3339())
+            .bind(&edited_at)
+            .bind(message.timestamp.to_rfc3339())
+            .bind(&now)
+            .bind(&now)
+            .bind(&now)
+            .bind(provider_name)
+            .bind(&message.headers)
+            .bind(message.origin.as_ref().and_then(|o| o.ip.clone()))
+            .bind(message.origin.as_ref().and_then(|o| o.lat))
+            .bind(message.origin.as_ref().and_then(|o| o.lon))
+            .bind(message.origin.as_ref().and_then(|o| o.city.clone()))
+            .bind(message.origin.as_ref().and_then(|o| o.country.clone()))
+            .bind(&deleted_at)
+            .bind(&summary)
+            .bind(&presentation)
+            .execute(pool)
+            .await;
+            match saved {
+                Err(sqlx::Error::Database(e)) if !retried && e.is_unique_violation() => retried = true,
+                Err(e) => return Err(format!("Failed to save message: {}", e)),
+                Ok(_) => break,
+            }
+        }
     }
     
     Ok(last_message_id)
@@ -1502,6 +1517,52 @@ mod tests {
         save_messages_to_db(&pool, &conversation_id, &provider_id, "Mock", std::slice::from_ref(&message)).await.unwrap();
         let cleared: Option<String> = sqlx::query_scalar("SELECT summary FROM message WHERE id = ?1").bind(&id).fetch_one(&pool).await.unwrap();
         assert_eq!(cleared, None);
+    }
+
+    #[tokio::test]
+    async fn a_resync_keeps_bookmarks_pins_reactions_threads_and_event_scan() {
+        let pool = test_pool().await;
+        let profile_id = test_profile(&pool).await;
+        let provider_id = test_provider(&pool, &profile_id, "mock").await;
+        let conversation_id = test_conversation(&pool, "Avtale", "email").await;
+        let mut message = ResponseMessage { external_id: "m1".into(), content: "Hei".into(), content_type: "text".into(), timestamp: Utc::now(), ..Default::default() };
+        let id = save_messages_to_db(&pool, &conversation_id, &provider_id, "Mock", std::slice::from_ref(&message)).await.unwrap().unwrap();
+        sqlx::query("INSERT INTO bookmarked_message (id, message_id, profile_id) VALUES ('b1', ?1, ?2)").bind(&id).bind(&profile_id).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO pinned_message (id, conversation_id, message_id) VALUES ('p1', ?1, ?2)").bind(&conversation_id).bind(&id).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO message_reactions (id, message_id, user_id, external_id, reaction_type, reaction_value) VALUES ('r1', ?1, 'u1', 'e1', 'emoji', 'x')").bind(&id).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO thread (id, conversation_id, root_message_id, last_activity) VALUES ('t1', ?1, ?2, '2026-01-01')").bind(&conversation_id).bind(&id).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO thread_message (id, thread_id, message_id) VALUES ('tm1', 't1', ?1)").bind(&id).execute(&pool).await.unwrap();
+        sqlx::query("UPDATE message SET scanned_for_events = 1 WHERE id = ?1").bind(&id).execute(&pool).await.unwrap();
+        message.content = "Hei igjen".into();
+        save_messages_to_db(&pool, &conversation_id, &provider_id, "Mock", std::slice::from_ref(&message)).await.unwrap();
+        let mut lost = Vec::new();
+        for table in ["bookmarked_message", "pinned_message", "message_reactions", "thread", "thread_message"] {
+            let count: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table}")).fetch_one(&pool).await.unwrap();
+            if count != 1 { lost.push(table); }
+        }
+        let (content, scanned): (String, bool) = sqlx::query_as("SELECT content, scanned_for_events FROM message WHERE external_id = 'm1'").fetch_one(&pool).await.unwrap();
+        assert_eq!(content, "Hei igjen");
+        assert!(lost.is_empty(), "lost on re-sync: {lost:?}");
+        assert!(scanned, "scanned_for_events was reset on re-sync");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn two_saves_of_the_same_new_message_at_once_both_succeed_and_leave_one_row() {
+        let pool = test_pool().await;
+        let profile_id = test_profile(&pool).await;
+        let provider_id = test_provider(&pool, &profile_id, "mock").await;
+        let conversation_id = test_conversation(&pool, "Avtale", "email").await;
+        for n in 0..30 {
+            let message = ResponseMessage { external_id: format!("m{n}"), content: "Hei".into(), content_type: "text".into(), timestamp: Utc::now(), ..Default::default() };
+            let (first, second) = tokio::join!(
+                save_messages_to_db(&pool, &conversation_id, &provider_id, "Mock", std::slice::from_ref(&message)),
+                save_messages_to_db(&pool, &conversation_id, &provider_id, "Mock", std::slice::from_ref(&message)),
+            );
+            first.unwrap();
+            second.unwrap();
+            let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM message WHERE external_id = ?1").bind(&message.external_id).fetch_one(&pool).await.unwrap();
+            assert_eq!(rows, 1);
+        }
     }
 
     #[tokio::test]
