@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 
-import { dateSegments, dateSublabel, edgeFade, favouriteList, groupItems, inView, itemActivity, itemUnread, relativeTime, reorder, rowDate, rowModel, snoozeUntil, tabScrollTarget, type InboxItem } from './inbox'
+import { dateSegments, dateSublabel, edgeFade, favouriteList, groupItems, inView, itemActivity, itemConversations, itemUnread, messageCount, relativeTime, reorder, rowDate, rowModel, snoozeUntil, tabScrollTarget, type InboxItem } from './inbox'
+import { personSeparateKey } from './layoutSettings'
 import type { Conversation, Person } from './tauri/types'
 import { directConversation } from '../test/fixtures/conversations'
 
@@ -117,6 +118,51 @@ describe('groupItems', () => {
     const section = { id: 's1', profile_id: 'profile', name: 'Clients', position: 0, is_collapsed: false, conversations: [channel], created_at: '' }
     const groups = groupItems([starred, mailAda, channel], [ada], [section])
     expect(groups.map((g) => g.key)).toEqual(['section:s1', 'people'])
+  })
+
+  it('counts the conversations a row holds', () => {
+    const groups = groupItems([teamsAda, mailAda, botDm, channel, newsletter], [ada, bot], [])
+    const personRow = groups[0].rows[0]
+    expect(personRow.kind).toBe('person')
+    expect(itemConversations(personRow).length).toBe(2)
+    const single = groups.find((g) => g.key === 'teams')!.rows[0]
+    expect(single.kind).toBe('conversation')
+    expect(itemConversations(single).length).toBe(1)
+    const merged: InboxItem = { kind: 'merged', id: 'teams-ada', groupId: 'g1', name: 'Pair', conversations: [teamsAda, channel, newsletter], members: [personRow, single] }
+    expect(itemConversations(merged).length).toBe(3)
+  })
+
+  it('totals the emails a row holds per row kind', () => {
+    const teams = { ...teamsAda, message_count: 4 }
+    const mail = { ...mailAda, message_count: 3 }
+    const lone = { ...channel, message_count: 1 }
+    const thread = { ...newsletter, message_count: 5 }
+    const groups = groupItems([teams, mail, botDm, lone, thread], [ada, bot], [])
+    const personRow = groups[0].rows[0]
+    expect(personRow.kind).toBe('person')
+    expect(messageCount(itemConversations(personRow))).toBe(7)
+    const rows = groups.flatMap((g) => g.rows)
+    const single = (id: string) => rows.find((r) => r.kind === 'conversation' && r.conversation.id === id)!
+    expect(messageCount(itemConversations(single('news')))).toBe(5)
+    expect(messageCount(itemConversations(single('chan')))).toBe(1)
+    const merged: InboxItem = { kind: 'merged', id: 'g1', groupId: 'g1', name: 'Pair', conversations: [teams, lone, thread], members: [personRow, single('chan')] }
+    expect(messageCount(itemConversations(merged))).toBe(10)
+  })
+
+  it('splits a person into their conversations when their separate key is true', () => {
+    const grace = person({ id: 'p-grace', display_name: 'Grace Hopper', conversation_ids: ['teams-grace', 'mail-grace'] })
+    const teamsGrace = conversation({ id: 'teams-grace', type: 'direct_message', person_id: 'p-grace', last_activity: '2026-10-02T10:00:00Z', name: 'Grace Hopper' })
+    const mailGrace = conversation({ id: 'mail-grace', type: 'email', person_id: 'p-grace', last_activity: '2026-10-02T11:00:00Z', name: 'Re: compiler' })
+    const all = [teamsAda, mailAda, teamsGrace, mailGrace]
+    const rowsOf = (settings: Record<string, string>) => groupItems(all, [ada, grace], [], 'recent', null, undefined, settings).flatMap((g) => g.rows)
+    const split = rowsOf({ [personSeparateKey('p-ada')]: 'true' })
+    expect(split.filter((r) => r.kind === 'person').map((r) => (r as Extract<InboxItem, { kind: 'person' }>).person.id)).toEqual(['p-grace'])
+    expect(split.filter((r) => r.kind === 'conversation').map((r) => (r as Extract<InboxItem, { kind: 'conversation' }>).conversation.id).sort()).toEqual(['mail-ada', 'teams-ada'])
+    for (const settings of [{}, { [personSeparateKey('p-ada')]: 'false' }]) {
+      const gathered = rowsOf(settings)
+      expect(gathered.filter((r) => r.kind === 'person')).toHaveLength(2)
+      expect(gathered.filter((r) => r.kind === 'conversation')).toHaveLength(0)
+    }
   })
 
   it('falls back to a direct messages group when no person is known', () => {

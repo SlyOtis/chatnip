@@ -122,6 +122,7 @@ export default {
   'conversation.type.email': 'E-post',
   'conversation.type.unknown': 'Samtale',
   'conversation.title.conversations': { one: '{count} samtale', other: '{count} samtaler' },
+  'conversation.title.emails': { one: '{count} e-post', other: '{count} e-poster' },
   'conversation.title.service': 'tjeneste',
   'conversation.title.moveToInbox': 'Flytt til innboks',
   'conversation.title.snooze': 'Utsett',

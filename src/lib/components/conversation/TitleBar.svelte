@@ -5,6 +5,7 @@
   import { chatAvatar, personAvatar, userAvatar } from '$lib/avatar'
   import Icon from '@iconify/svelte';
   import { conversationStore, conversationsStore, tagRecordsStore, objectTagsStore, tagIdsOn, casesStore, openCasePicker, readStore, loadPinned, pinnedStore } from '$lib/tauri';
+  import { messageCount } from '$lib/inbox';
   import { memberships } from '$lib/tauri/cases';
   import { profileSettingsStore, putDetailsOpen } from '$lib/tauri/profile';
   import { shell } from '$lib/appearance';
@@ -28,9 +29,10 @@
     merged?: RowModel | null;
     mergeGroupId?: string | null;
     personConversations?: Conversation[];
+    onungroup?: () => void;
   }
 
-  let { person = null, merged = null, mergeGroupId = null, personConversations = [] }: Props = $props();
+  let { person = null, merged = null, mergeGroupId = null, personConversations = [], onungroup }: Props = $props();
 
   const conversation = $derived($conversationStore.data);
   const provider = $derived(conversation?.providers?.[0] ?? null);
@@ -83,18 +85,20 @@
     const parts: string[] = []
     if (merged) {
       parts.push(...sources)
-      parts.push(t('conversation.title.conversations', { count: personConversations.length }))
+      parts.push(t('conversation.title.emails', { count: messageCount(personConversations) }))
       return parts
     }
     if (person) {
       if (person.primary_email) parts.push(person.primary_email)
       parts.push(...sources)
-      if (personConversations.length > 1) parts.push(t('conversation.title.conversations', { count: personConversations.length }))
+      if (personConversations.length > 1) parts.push(t('conversation.title.emails', { count: messageCount(personConversations) }))
       if (!person.is_human) parts.push(t('conversation.title.service'))
       return parts
     }
     if (!conversation) return parts
     parts.push(typeLabel[conversation.type] ? t(typeLabel[conversation.type]) : conversation.type)
+    const emails = $conversationsStore.data?.find((c) => c.id === conversation.id)?.message_count ?? 0
+    if (emails > 1) parts.push(t('conversation.title.emails', { count: emails }))
     if (counterpart?.email) parts.push(counterpart.email)
     if (provider) parts.push(provider.name)
     if ((conversation.type === 'channel' || conversation.type === 'group_message') && conversation.members.length > 0) parts.push(t('conversation.overview.members', { count: conversation.members.length }))
@@ -175,6 +179,9 @@
       {/if}
     </div>
     <div class="flex h-7 shrink-0 items-center gap-0.5 opacity-60 group-hover/bar:opacity-100 focus-within:opacity-100">
+      {#if onungroup}
+        <IconButton testid="chat-ungroup" icon="lucide:ungroup" label={t('inbox.ungroupTitle')} onclick={onungroup} />
+      {/if}
       <IconButton testid="chat-done" icon={done ? 'lucide:archive-restore' : 'lucide:check'} label={done ? t('conversation.title.moveToInbox') : t('conversation.title.done')} keys="E" onclick={() => markDone(targetIds, !done)} />
       <IconButton testid="chat-snooze" icon="lucide:clock" label={t('conversation.title.snooze')} keys="H" onclick={(e) => { sheetAnchor.set(boxOf(e.currentTarget)); inboxSheet.set('snooze') }} />
       <IconButton testid="chat-tag" icon="lucide:tag" label={t('conversation.title.tag')} keys="L" onclick={(e) => { sheetAnchor.set(boxOf(e.currentTarget)); inboxSheet.set('tag') }} />

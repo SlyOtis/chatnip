@@ -121,6 +121,7 @@ export default {
   'conversation.type.email': 'Mail',
   'conversation.type.unknown': 'Conversation',
   'conversation.title.conversations': { one: '{count} conversation', other: '{count} conversations' },
+  'conversation.title.emails': { one: '{count} email', other: '{count} emails' },
   'conversation.title.service': 'service',
   'conversation.title.moveToInbox': 'Move to inbox',
   'conversation.title.snooze': 'Snooze',

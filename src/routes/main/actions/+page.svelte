@@ -11,7 +11,7 @@
   import type { Action, ActionCatalog, ActionDiagnostic, ActionDraft, ActionGraph, ActionGroup, ActionNode, ActionPort, ActionRun, ActionSample, ActionsOutcome } from '$lib/tauri/types'
   import { Button, IconButton, IconPicker, MenuItem, PaneGrid, Segmented, Switch, TagField } from '$lib/components/ui'
   import { themeChoice, resolvedTheme } from '$lib/theme-mode'
-  import { BUILTIN_KEY, draftFor, presenterKind, inlineAction, mockKey, mockStored, mockWith, nestedOf, nodeFromAction, outputSources, partOf, playPorts, portsOf, prefillFrom, removeNodes, requirementsFor, schemaOf, triggerOf, usageBadges, withoutInvalidEdges, type MockOverrides, type Placeable, type TreeItem } from '$lib/actions'
+  import { BUILTIN_KEY, draftFor, presenterKind, inlineAction, mockKey, mockStored, mockWith, nestable, nestedOf, nodeFromAction, outputSources, partOf, playPorts, portsOf, prefillFrom, removeNodes, requirementsFor, schemaOf, triggerOf, usageBadges, withoutInvalidEdges, type MockOverrides, type Placeable, type TreeItem } from '$lib/actions'
   import { forgetTemplates, type TemplateKind } from '$lib/template'
   import { actionDefaults, actionSelection, type ModelSelection } from '$lib/intelligence'
   import { actionHref } from '$lib/settings'
@@ -471,7 +471,7 @@
       oncreate={create}
       ongroup={(group) => editGroup(group, group?.parent_id ?? null)}
       onmove={move}
-      ongraph={(action, x, y) => { if (current && !current.builtin && action.id !== current.id) drop(action, x, y) }}
+      ongraph={(action, x, y) => { if (current && !current.builtin && action.id !== current.id && nestable({ ...action, builtin_kind: action.builtin_kind ?? null })) drop(action, x, y) }}
     />
   </aside>
   {:else if key === 'main'}

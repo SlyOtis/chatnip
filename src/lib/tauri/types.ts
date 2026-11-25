@@ -53,6 +53,7 @@ export interface Conversation {
   namespace: string | null;
   metadata: string | null;
   unread_count: number;
+  message_count: number;
   members: User[];
   is_current: boolean;
   summary: string | null;
@@ -2664,6 +2665,18 @@ export interface VoiceModel {
   bytes: number;
 }
 
+export interface VoiceChoice {
+  name: string;
+  url: string;
+  file: string;
+  size: string;
+  good_for: string;
+  path: string;
+  present: boolean;
+  selected: boolean;
+  recommended: boolean;
+}
+
 export interface VoiceRequirement {
   key: string;
   label: string;
@@ -2672,6 +2685,7 @@ export interface VoiceRequirement {
 export interface VoiceSetup {
   settings: VoiceSettings;
   models: VoiceModel[];
+  choices: VoiceChoice[];
   unmet: VoiceRequirement[];
   ready: boolean;
   microphone: MicrophoneAccess;

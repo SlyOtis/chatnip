@@ -79,6 +79,35 @@ async fn rows_show_people_and_chats_each_with_an_avatar() {
 }
 
 #[tokio::test]
+async fn a_row_shows_its_email_count_only_when_the_total_is_above_one() {
+    let app = App::fresh().await;
+    app.see(&tid("inbox-row")).await;
+    let counts = app
+        .js("return [...document.querySelectorAll('[data-testid=\"inbox-row\"]')].map((r) => { const c = r.querySelector('[data-testid=\"inbox-row-count\"]'); return { kind: r.dataset.kind, id: r.dataset.id, count: c ? c.textContent.trim() : null } })")
+        .await;
+    let rows = counts.as_array().cloned().unwrap_or_default();
+    assert!(!rows.is_empty(), "no rows");
+    let conversations = app.conversations().await;
+    let stored = |id: &str| conversations.iter().find(|c| c["id"].as_str() == Some(id)).and_then(|c| c["message_count"].as_i64()).unwrap_or_else(|| panic!("conversation {} has no message_count", id));
+    for r in &rows {
+        if let Some(text) = r["count"].as_str() {
+            let n: i64 = text.parse().unwrap_or_else(|_| panic!("count is not a number: {}", r));
+            assert!(n > 1, "a count of {} is shown: {}", n, r);
+        }
+        if r["kind"].as_str() == Some("conversation") {
+            let id = r["id"].as_str().unwrap_or_default();
+            let total = stored(id);
+            match r["count"].as_str() {
+                Some(text) => assert_eq!(text.parse::<i64>().unwrap(), total, "chat row {} shows another count than its stored emails: {}", id, r),
+                None => assert!(total <= 1, "chat row {} holds {} emails and shows no count", id, total),
+            }
+        }
+    }
+    let counted: Vec<&Value> = rows.iter().filter(|r| r["kind"].as_str() == Some("conversation") && r["count"].is_string()).collect();
+    assert!(!counted.is_empty(), "no single conversation row shows a count: {:?}", rows);
+}
+
+#[tokio::test]
 async fn clicking_the_name_of_a_chat_opens_it() {
     let app = App::fresh().await;
     let id = row_ids(&app, "conversation").await[0].clone();

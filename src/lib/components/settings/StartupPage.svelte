@@ -92,7 +92,7 @@
 </Row>
 {#if mode === 'page'}
   <Row label={t('settings.startup.page')} hint={t('settings.startup.find')}>
-    <Select size="sm" class="w-[clamp(12rem,40%,20rem)]" testid="startup-choice" dialog={t('settings.startup.label')} placeholder={t('settings.startup.gone')} value={known ? choice : ''} options={choices} bind:open={picking} onchange={put} />
+    <Select size="sm" class="w-[clamp(16rem,55%,28rem)]" testid="startup-choice" dialog={t('settings.startup.label')} placeholder={t('settings.startup.gone')} value={known ? choice : ''} options={choices} bind:open={picking} onchange={put} />
   </Row>
 {/if}
 {#if failure}

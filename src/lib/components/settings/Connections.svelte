@@ -25,7 +25,6 @@
   import AssetIcon from '$lib/components/shared/AssetIcon.svelte';
   import { Button, IconButton, Row, Section, Select, Switch } from '$lib/components/ui';
   import { openDialog } from '$lib/dialog';
-  import AppRegistrations from './AppRegistrations.svelte';
   import { formatDate, t } from '$lib/i18n.svelte';
   import type { SettingField } from '$lib/settings';
   import SettingFields from './SettingFields.svelte';
@@ -302,10 +301,6 @@
   {/if}
 
   {#if showCredentials}
-    <Section id="accounts.registrations" title={t('settings.connections.registrations')} description={t('settings.connections.registrationsDescription')}>
-      <AppRegistrations />
-    </Section>
-
     <Section title={t('settings.connections.sync')}>
       <SettingFields fields={syncFields} />
     </Section>

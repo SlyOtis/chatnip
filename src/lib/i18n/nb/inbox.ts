@@ -69,6 +69,8 @@ export default {
   'inbox.collapseGroup': 'Skjul {name}',
   'inbox.ungroupTitle': 'Ta ut av denne gruppen',
   'inbox.ungroup': 'Ta {name} ut av gruppen',
+  'inbox.separate': 'Vis e-postene til {name} som egne rader',
+  'inbox.groupPerson': 'Grupper e-postene til {name}',
   'inbox.toast.grouped': 'Gruppert',
   'inbox.toast.ungrouped': 'Tatt ut av gruppen',
   'inbox.toast.ungroup': 'Løs opp gruppen',

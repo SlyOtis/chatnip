@@ -5,6 +5,7 @@
   import type { CalendarEvent as CalendarEventType, CalendarView } from './types'
   import CalendarEventItem from './CalendarEvent.svelte'
   import { formatDate, t } from '$lib/i18n.svelte'
+  import { IconButton } from '$lib/components/ui'
 
   interface Props {
     events: CalendarEventType[]
@@ -21,8 +22,10 @@
     onselect?: (event: CalendarEventType | null) => void
     onmove?: (event: CalendarEventType, start: Date, end: Date) => void
     ondrop?: (conversation_id: string, name: string, at: Date) => void
+    oncopy?: (events: CalendarEventType[], day: Date) => void
     onmore?: () => void
     onzoom?: (view: CalendarView, date: Date) => void
+    onspan?: (span: number) => void
   }
 
   interface Unit {
@@ -72,6 +75,12 @@
     label: string
   }
 
+  interface MonthDrag {
+    mode: 'create' | 'copy' | 'move'
+    from: number
+    to: number
+  }
+
   interface DragHandlers {
     cursor: string
     onMove: (ev: PointerEvent) => void
@@ -79,7 +88,7 @@
     onCancel: () => void
   }
 
-  let { events, view, selected_date, span = 1, week_start = 1, working_hours, hide_weekends = false, second_time_zone = null, selected_id = null, oncreate, oneventclick, onselect, onmove, ondrop, onmore, onzoom }: Props = $props()
+  let { events, view, selected_date, span = 1, week_start = 1, working_hours, hide_weekends = false, second_time_zone = null, selected_id = null, oncreate, oneventclick, onselect, onmove, ondrop, oncopy, onmore, onzoom, onspan }: Props = $props()
 
   const HOURS = Array.from({ length: 24 }, (_, i) => i)
   const LADDER: CalendarView[] = ['year', 'quarter', 'month', 'week', 'day', 'agenda']
@@ -87,11 +96,15 @@
   const MIN_MS = 30 * 60 * 1000
   const MINUTE_MS = 60 * 1000
   const SNAP_MIN = 15
+  const HOUR_MIN = 60
+  const DEFAULT_START_HOUR = 8
   const DRAG_PX = 4
   const DAY_MIN = 24 * 60
   const CHIP_REM = 1.45
   const CHIP_GAP_REM = 0.25
   const DATE_REM = 1
+  const NEW_ENTRY_MIN = 60
+  const NEW_ENTRY_HOUR = 9
   const CONVERSATION_TYPE = 'application/x-chatnip-conversation'
 
   let scroller = $state<HTMLDivElement | null>(null)
@@ -102,6 +115,9 @@
   let now = $state(new Date())
   let ghost = $state<Ghost | null>(null)
   let preview = $state<Preview | null>(null)
+  let hover = $state<Ghost | null>(null)
+  let monthDrag = $state<MonthDrag | null>(null)
+  let monthHover = $state<number | null>(null)
   let suppressClick = false
   let suppressBlockClick: string | null = null
 
@@ -423,6 +439,7 @@
   }
 
   function createOn(day: Date, e: MouseEvent | null) {
+    if (suppressClick) return
     if (e && (e.target as HTMLElement).closest('[data-testid="calendar-event"]')) return
     onselect?.(null)
     oncreate(new Date(day), null, false)
@@ -486,6 +503,7 @@
   function startDrag(opts: DragHandlers) {
     if (handlers) return
     handlers = opts
+    hover = null
     priorCursor = document.body.style.cursor
     priorSelect = document.body.style.userSelect
     document.body.style.cursor = opts.cursor
@@ -550,7 +568,7 @@
     })
   }
 
-  function pressBlock(p: Placed, mode: 'move' | 'resize', e: PointerEvent) {
+  function pressBlock(p: Placed, mode: 'move' | 'resize-start' | 'resize-end', e: PointerEvent) {
     if (e.button !== 0) return
     if (!canEdit(p.event)) return
     e.stopPropagation()
@@ -574,6 +592,9 @@
         if (mode === 'move') {
           const dayDelta = hover >= 0 ? daysBetween(columns[p.dayIndex], columns[hover]) : 0
           next = { start: shift(origStart, dayDelta, dMin), end: shift(origEnd, dayDelta, dMin) }
+        } else if (mode === 'resize-start') {
+          const start = shift(origStart, 0, dMin)
+          next = { start: start.getTime() > origEnd.getTime() - SNAP_MIN * MINUTE_MS ? shift(origEnd, 0, -SNAP_MIN) : start, end: origEnd }
         } else {
           const end = shift(origEnd, 0, dMin)
           next = { start: origStart, end: end.getTime() < origStart.getTime() + SNAP_MIN * MINUTE_MS ? shift(origStart, 0, SNAP_MIN) : end }
@@ -595,6 +616,126 @@
         }
       }
     })
+  }
+
+  function dayUnder(clientX: number, clientY: number): Date | null {
+    const cell = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>('[data-testid="calendar-day"]')
+    const stamp = cell?.dataset.date
+    return stamp ? dayStart(new Date(stamp)) : null
+  }
+
+  function inMonthDrag(day: Date): boolean {
+    const ms = day.getTime()
+    if (monthDrag?.mode === 'create') return ms >= Math.min(monthDrag.from, monthDrag.to) && ms <= Math.max(monthDrag.from, monthDrag.to)
+    return !monthDrag && monthHover === ms
+  }
+
+  function copyable(day: Date): CalendarEventType[] {
+    return oncopy ? timedOn(day).map((item) => item.event).filter(canEdit) : []
+  }
+
+  function enterMonthCell(day: Date) {
+    if (!handlers) monthHover = day.getTime()
+  }
+
+  function pressMonthCell(day: Date, e: PointerEvent) {
+    if (e.button !== 0) return
+    if ((e.target as HTMLElement).closest('[data-testid="calendar-event"]')) return
+    const copied = copyable(day)
+    const mode = copied.length ? 'copy' : 'create'
+    const anchor = dayStart(day).getTime()
+    let current = anchor
+    monthHover = null
+    startDrag({
+      cursor: mode === 'copy' ? 'grabbing' : 'crosshair',
+      onMove: (ev) => {
+        const over = dayUnder(ev.clientX, ev.clientY)
+        if (!over) return
+        current = over.getTime()
+        monthDrag = current === anchor ? null : { mode, from: anchor, to: current }
+      },
+      onEnd: () => {
+        const drag = monthDrag
+        monthDrag = null
+        if (!drag) return
+        releaseClick()
+        onselect?.(null)
+        if (mode === 'copy') {
+          oncopy?.(copied, new Date(current))
+          return
+        }
+        const first = Math.min(drag.from, drag.to)
+        const last = Math.max(drag.from, drag.to)
+        oncreate(atMinute(new Date(first), NEW_ENTRY_HOUR * 60), atMinute(new Date(last), NEW_ENTRY_HOUR * 60 + NEW_ENTRY_MIN), false)
+      },
+      onCancel: () => {
+        if (monthDrag) releaseClick()
+        monthDrag = null
+      }
+    })
+  }
+
+  function pressChip(event: CalendarEventType, day: Date, e: PointerEvent) {
+    if (e.button !== 0) return
+    if (!canEdit(event)) return
+    e.stopPropagation()
+    const base = index.all.find((item) => item.event.id === event.id)
+    if (!base) return
+    const origStart = new Date(base.startMs)
+    const origEnd = new Date(base.endMs)
+    const source = dayStart(day)
+    const startX = e.clientX
+    const startY = e.clientY
+    let moved = false
+    let delta = 0
+    let next = { start: origStart, end: origEnd }
+    monthHover = null
+    startDrag({
+      cursor: 'grabbing',
+      onMove: (ev) => {
+        const over = dayUnder(ev.clientX, ev.clientY)
+        if (!moved && Math.abs(ev.clientX - startX) < DRAG_PX && Math.abs(ev.clientY - startY) < DRAG_PX && (!over || over.getTime() === source.getTime())) return
+        moved = true
+        if (over) delta = daysBetween(source, over)
+        next = { start: shift(origStart, delta, 0), end: shift(origEnd, delta, 0) }
+        preview = { id: event.id, startMs: next.start.getTime(), endMs: next.end.getTime(), label: rangeLabel(next.start, next.end) }
+        monthDrag = { mode: 'move', from: source.getTime(), to: addDays(source, delta).getTime() }
+      },
+      onEnd: () => {
+        preview = null
+        monthDrag = null
+        if (!moved) return
+        suppressBlockClick = event.id
+        setTimeout(() => (suppressBlockClick = null), 0)
+        if (delta !== 0) onmove?.(event, next.start, next.end)
+      },
+      onCancel: () => {
+        preview = null
+        monthDrag = null
+        if (moved) {
+          suppressBlockClick = event.id
+          setTimeout(() => (suppressBlockClick = null), 0)
+        }
+      }
+    })
+  }
+
+  function createAgendaDay(day: Date) {
+    if (suppressClick) return
+    onselect?.(null)
+    oncreate(atMinute(day, NEW_ENTRY_HOUR * 60), null, false)
+  }
+
+  function hoverColumn(dayIndex: number, e: PointerEvent) {
+    if (handlers || (e.target as HTMLElement).closest('.block, [data-testid="calendar-event"]')) {
+      hover = null
+      return
+    }
+    const el = columnEls[dayIndex]
+    if (!el) return
+    const startMin = Math.min(DAY_MIN - HOUR_MIN, Math.floor(minuteAt(el, e.clientY) / HOUR_MIN) * HOUR_MIN)
+    if (hover && hover.dayIndex === dayIndex && hover.startMin === startMin) return
+    hover = { dayIndex, startMin, endMin: startMin + HOUR_MIN, label: '' }
   }
 
   function dropData(e: DragEvent): { id: string; name: string } | null {
@@ -641,6 +782,21 @@
     const at = LADDER.indexOf(view)
     const next = LADDER[Math.min(LADDER.length - 1, Math.max(0, at + direction))]
     if (next !== view) onzoom?.(next, anchor)
+  }
+
+  const canZoomOut = $derived(LADDER.indexOf(view) > 0)
+  const canZoomIn = $derived((view !== 'agenda' && span > 1) || LADDER.indexOf(view) < LADDER.length - 1)
+
+  function zoomOut() {
+    stepZoom(-1, new Date(selected_date))
+  }
+
+  function zoomIn() {
+    if (view !== 'agenda' && span > 1) {
+      onspan?.(span - 1)
+      return
+    }
+    stepZoom(1, new Date(selected_date))
   }
 
   function pinchZoom(node: HTMLElement) {
@@ -697,12 +853,38 @@
     if (next !== monthFit) monthFit = next
   }
 
+  const earliestMinute = $derived.by(() => {
+    if (view !== 'week' && view !== 'day') return null
+    let earliest: number | null = null
+    for (const day of columns) {
+      for (const item of timedOn(day)) {
+        if (!sameDay(new Date(item.startMs), day)) continue
+        const minute = minuteOf(item.startMs, day)
+        if (earliest === null || minute < earliest) earliest = minute
+      }
+    }
+    return earliest
+  })
+
+  let openedWindow = ''
+  let openedOnEntry = false
+
   $effect(() => {
-    view
     const target = scroller
-    if (!target || view === 'month') return
-    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
-    target.scrollTop = Math.max(0, (now.getHours() - 1) * 4 * rem)
+    const column = columnEls[0]
+    const minute = earliestMinute
+    const key = view === 'week' || view === 'day' ? `${view}:${columns[0]?.getTime()}:${columns.length}` : ''
+    if (!target || !column || !key) {
+      openedWindow = ''
+      return
+    }
+    if (key === openedWindow && (openedOnEntry || minute === null)) return
+    openedWindow = key
+    openedOnEntry = minute !== null
+    const row = column.getBoundingClientRect().height / 24
+    const at = minute ?? (working_hours?.[0] ?? DEFAULT_START_HOUR) * 60
+    const top = column.getBoundingClientRect().top - target.getBoundingClientRect().top + target.scrollTop
+    target.scrollTop = Math.max(0, top + (at / 60) * row - row / 2)
   })
 
   $effect(() => {
@@ -737,6 +919,67 @@
   })
 </script>
 
+{#snippet hourCols()}
+  {#if zoneValid}
+    <div class="time-col time-zone">
+      {#each HOURS as hour (hour)}
+        <div class="hour-label {hour === 0 ? 'is-first' : ''}">{hour === 0 ? '' : zoneHour(hour)}</div>
+      {/each}
+    </div>
+  {/if}
+  <div class="time-col">
+    {#each HOURS as hour (hour)}
+      <div class="hour-label {hour === 0 ? 'is-first' : ''}">{hour === 0 ? '' : formatHour(hour)}</div>
+    {/each}
+  </div>
+{/snippet}
+
+{#snippet dayColumn(day: Date, dayIndex: number)}
+  <div
+    class="week-day {sameDay(day, now) ? 'is-today' : ''}"
+    data-date={day.toDateString()}
+    role="button"
+    tabindex="0"
+    aria-label={t('calendar.grid.newEventAt', { day: dayLabel[day.getDay()], time: '' })}
+    bind:this={columnEls[dayIndex]}
+    onclick={(e) => createAt(day, e)}
+    onkeydown={(e) => e.key === 'Enter' && createOn(day, null)}
+    onpointerdown={(e) => pressColumn(day, dayIndex, e)}
+    onpointermove={(e) => hoverColumn(dayIndex, e)}
+    onpointerleave={() => (hover = null)}
+    ondragover={allowDrop}
+    ondrop={(e) => dropOnColumn(day, dayIndex, e)}
+  >
+    {#each HOURS as hour (hour)}
+      <div class="hour-row {offHours(hour) ? 'is-off' : ''}" data-testid="calendar-slot" data-day={dayIndex} data-hour={hour}></div>
+    {/each}
+    {#each placed.filter((p) => p.dayIndex === dayIndex) as p (p.event.id + ':' + p.dayIndex)}
+      {@const editable = canEdit(p.event)}
+      <div class="block part-{p.part} {preview?.id === p.event.id ? 'is-dragging' : ''} {editable ? 'is-editable' : ''}" style:top="{p.topPct}%" style:height="{p.heightPct}%" style:left="{p.leftPct}%" style:width="calc({p.widthPct}% - 4px)">
+        <CalendarEventItem event={p.event} compact={false} part={p.part} selected={selected_id === p.event.id} conflict={conflicts.has(p.event.id)} tip={!preview && !ghost} onclick={() => pickBlock(p.event)} onpointerdown={(e) => pressBlock(p, 'move', e)} />
+        {#if editable && (p.part === 'single' || p.part === 'first')}
+          <div class="block-resize is-start" aria-hidden="true" onpointerdown={(e) => pressBlock(p, 'resize-start', e)}></div>
+        {/if}
+        {#if editable && (p.part === 'single' || p.part === 'last')}
+          <div class="block-resize is-end" aria-hidden="true" title={t('calendar.grid.resize')} onpointerdown={(e) => pressBlock(p, 'resize-end', e)}></div>
+        {/if}
+        {#if preview?.id === p.event.id}
+          <span class="drag-label">{preview.label}</span>
+        {/if}
+      </div>
+    {/each}
+    {#if hover && !ghost && hover.dayIndex === dayIndex}
+      <div class="ghost is-hover" style:top="{(hover.startMin / DAY_MIN) * 100}%" style:height="{((hover.endMin - hover.startMin) / DAY_MIN) * 100}%"></div>
+    {/if}
+    {#if ghost && ghost.dayIndex === dayIndex}
+      <div class="ghost" style:top="{(ghost.startMin / DAY_MIN) * 100}%" style:height="{((ghost.endMin - ghost.startMin) / DAY_MIN) * 100}%"><span class="drag-label">{ghost.label}</span></div>
+    {/if}
+    {#if sameDay(day, now)}
+      <div class="now-line" style:top="{nowPct}%"><span class="now-dot"></span></div>
+    {/if}
+  </div>
+{/snippet}
+
 <div data-testid="calendar-grid" data-view={view} class="cal" style:--week-cols={columns.length} style:--time-cols={timeCols} style:--month-cols={monthCols}>
   <div class="cal-inner" bind:this={scroller} use:pinchZoom>
     {#if view === 'month'}
@@ -751,16 +994,20 @@
           {@const fit = Math.max(0, monthFit - row.lanes)}
           <div class="month-week" style:--lanes={row.lanes}>
             {#each week as day, d (day.getTime())}
-              {@const list = timedOn(day).map((item) => item.event)}
+              {@const list = listFor(day).sort((a, b) => a.startMs - b.startMs).map((item) => item.event)}
+              {@const grab = copyable(day).length > 0}
               {@const inMonth = day >= monthFrom && day < monthTo}
               <div
                 data-testid="calendar-day"
                 data-date={day.toDateString()}
                 role="button"
                 tabindex="0"
-                class="month-cell {inMonth ? '' : 'is-other-month'} {sameDay(day, now) ? 'is-today' : ''}"
+                class="month-cell {inMonth ? '' : 'is-other-month'} {sameDay(day, now) ? 'is-today' : ''} {inMonthDrag(day) ? 'is-create-target' : ''} {grab && !monthDrag ? 'is-copy-grab' : ''} {monthDrag?.mode === 'copy' && monthDrag.from === day.getTime() ? 'is-copy-source' : ''} {monthDrag && monthDrag.mode !== 'create' && monthDrag.to === day.getTime() && monthDrag.to !== monthDrag.from ? 'is-copy-target' : ''}"
                 bind:this={() => null, (el) => { if (w === 0 && d === 0) firstCell = el }}
                 onclick={(e) => createOn(day, e)}
+                onpointerdown={(e) => pressMonthCell(day, e)}
+                onpointerenter={() => enterMonthCell(day)}
+                onpointerleave={() => (monthHover = null)}
                 onkeydown={(e) => e.key === 'Enter' && createOn(day, null)}
                 ondragover={allowDrop}
                 ondrop={(e) => dropOnDay(day, e)}
@@ -768,7 +1015,7 @@
                 <span class="month-date">{day.getDate()}</span>
                 {#if row.lanes}<span class="month-lanes"></span>{/if}
                 {#each list.slice(0, fit) as event (event.id)}
-                  <div class="month-chip"><CalendarEventItem {event} compact selected={selected_id === event.id} conflict={conflicts.has(event.id)} onclick={() => pickBlock(event)} /></div>
+                  <div class="month-chip"><CalendarEventItem {event} compact selected={selected_id === event.id} conflict={conflicts.has(event.id)} onclick={() => pickBlock(event)} onpointerdown={(e) => pressChip(event, day, e)} /></div>
                 {/each}
                 {#if list.length > fit}
                   <span class="month-more">+{list.length - fit}</span>
@@ -808,18 +1055,47 @@
         {#each columns as day (day.getTime())}
           {@const list = eventsOn(day)}
           {#if list.length}
-            <h2 class="agenda-day {sameDay(day, now) ? 'is-today' : ''}" data-date={day.toDateString()}>{dayLabel[day.getDay()]} {day.getDate()}</h2>
-            <ol class="agenda-list">
-              {#each list as event (event.id)}
-                <li class="agenda-item"><CalendarEventItem {event} compact={false} selected={selected_id === event.id} conflict={conflicts.has(event.id)} onclick={() => pickBlock(event)} /></li>
-              {/each}
-            </ol>
+            <section class="agenda-section">
+              <button type="button" class="agenda-day {sameDay(day, now) ? 'is-today' : ''}" data-date={day.toDateString()} aria-label={t('calendar.grid.newEventAt', { day: dayLabel[day.getDay()], time: formatHour(NEW_ENTRY_HOUR) })} onclick={() => createAgendaDay(day)}>{dayLabel[day.getDay()]} {day.getDate()}</button>
+              <div class="agenda-availability" aria-hidden="true">
+                {#each HOURS as hour (hour)}
+                  <div class="agenda-hour {offHours(hour) ? 'is-off' : ''}"></div>
+                {/each}
+              </div>
+              <ol class="agenda-list">
+                {#each list as event (event.id)}
+                  <li class="agenda-item"><CalendarEventItem {event} compact={false} row selected={selected_id === event.id} conflict={conflicts.has(event.id)} onclick={() => pickBlock(event)} /></li>
+                {/each}
+              </ol>
+            </section>
           {/if}
         {/each}
         {#if !columns.some((day) => eventsOn(day).length)}
           <p class="agenda-empty">{t('calendar.page.nothingInRange')}</p>
         {/if}
         <div class="agenda-more" bind:this={sentinel}></div>
+      </div>
+    {:else if view === 'day' && columns.length > 1}
+      <div class="day-list">
+        {#each columns as day, dayIndex (day.getTime())}
+          {@const bars = barRows([day])}
+          <section class="day-section {sameDay(day, now) ? 'is-today' : ''}">
+            <div class="section-head" data-date={day.toDateString()}>{dayLabel[day.getDay()]} {day.getDate()}</div>
+            {#if bars.bars.length}
+              <div class="section-allday" style:--lanes={bars.lanes}>
+                {#each bars.bars as bar (bar.event.id)}
+                  <div class="allday-bar" style:grid-row={bar.lane + 1}>
+                    <CalendarEventItem event={bar.event} compact part={bar.part} selected={selected_id === bar.event.id} onclick={() => pickBlock(bar.event)} />
+                  </div>
+                {/each}
+              </div>
+            {/if}
+            <div class="section-body">
+              {@render hourCols()}
+              {@render dayColumn(day, dayIndex)}
+            </div>
+          </section>
+        {/each}
       </div>
     {:else}
       <div class="week">
@@ -843,58 +1119,17 @@
           </div>
         {/if}
         <div class="week-body">
-          {#if zoneValid}
-            <div class="time-col time-zone">
-              {#each HOURS as hour (hour)}
-                <div class="hour-label {hour === 0 ? 'is-first' : ''}">{hour === 0 ? '' : zoneHour(hour)}</div>
-              {/each}
-            </div>
-          {/if}
-          <div class="time-col">
-            {#each HOURS as hour (hour)}
-              <div class="hour-label {hour === 0 ? 'is-first' : ''}">{hour === 0 ? '' : formatHour(hour)}</div>
-            {/each}
-          </div>
+          {@render hourCols()}
           {#each columns as day, dayIndex (day.getTime())}
-            <div
-              class="week-day {sameDay(day, now) ? 'is-today' : ''}"
-              data-date={day.toDateString()}
-              role="button"
-              tabindex="0"
-              aria-label={t('calendar.grid.newEventAt', { day: dayLabel[day.getDay()], time: '' })}
-              bind:this={columnEls[dayIndex]}
-              onclick={(e) => createAt(day, e)}
-              onkeydown={(e) => e.key === 'Enter' && createOn(day, null)}
-              onpointerdown={(e) => pressColumn(day, dayIndex, e)}
-              ondragover={allowDrop}
-              ondrop={(e) => dropOnColumn(day, dayIndex, e)}
-            >
-              {#each HOURS as hour (hour)}
-                <div class="hour-row {offHours(hour) ? 'is-off' : ''}" data-testid="calendar-slot" data-day={dayIndex} data-hour={hour}></div>
-              {/each}
-              {#each placed.filter((p) => p.dayIndex === dayIndex) as p (p.event.id + ':' + p.dayIndex)}
-                {@const editable = canEdit(p.event)}
-                <div class="block part-{p.part} {preview?.id === p.event.id ? 'is-dragging' : ''} {editable ? 'is-editable' : ''}" style:top="{p.topPct}%" style:height="{p.heightPct}%" style:left="{p.leftPct}%" style:width="calc({p.widthPct}% - 4px)">
-                  <CalendarEventItem event={p.event} compact={false} part={p.part} selected={selected_id === p.event.id} conflict={conflicts.has(p.event.id)} onclick={() => pickBlock(p.event)} onpointerdown={(e) => pressBlock(p, 'move', e)} />
-                  {#if editable && (p.part === 'single' || p.part === 'last')}
-                    <div class="block-resize" aria-hidden="true" title={t('calendar.grid.resize')} onpointerdown={(e) => pressBlock(p, 'resize', e)}></div>
-                  {/if}
-                  {#if preview?.id === p.event.id}
-                    <span class="drag-label">{preview.label}</span>
-                  {/if}
-                </div>
-              {/each}
-              {#if ghost && ghost.dayIndex === dayIndex}
-                <div class="ghost" style:top="{(ghost.startMin / DAY_MIN) * 100}%" style:height="{((ghost.endMin - ghost.startMin) / DAY_MIN) * 100}%"><span class="drag-label">{ghost.label}</span></div>
-              {/if}
-              {#if sameDay(day, now)}
-                <div class="now-line" style:top="{nowPct}%"><span class="now-dot"></span></div>
-              {/if}
-            </div>
+            {@render dayColumn(day, dayIndex)}
           {/each}
         </div>
       </div>
     {/if}
+  </div>
+  <div class="cal-zoom glass" role="group">
+    <IconButton size="sm" icon="lucide:zoom-out" label={t('calendar.grid.zoomOut')} disabled={!canZoomOut} onclick={zoomOut} />
+    <IconButton size="sm" icon="lucide:zoom-in" label={t('calendar.grid.zoomIn')} disabled={!canZoomIn} onclick={zoomIn} />
   </div>
 </div>
 
@@ -912,6 +1147,16 @@
     min-height: 0;
     color: var(--ink);
   }
+  .cal-zoom {
+    position: absolute;
+    right: 0.75rem;
+    bottom: 0.75rem;
+    z-index: 8;
+    display: flex;
+    gap: 0.125rem;
+    padding: 0.125rem;
+    border-radius: var(--radius-row);
+  }
   .cal-inner {
     flex: 1 1 auto;
     min-height: 0;
@@ -925,6 +1170,57 @@
   }
   .week-head,
   .week-allday,
+  .day-list {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    min-width: 0;
+    min-height: 100%;
+  }
+  .day-section {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+  .day-section + .day-section {
+    border-top: 1px solid var(--line-strong);
+  }
+  .section-head {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    padding: 0.5rem 0.75rem;
+    background: var(--paper);
+    border-bottom: 1px solid var(--line-strong);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--ink-2);
+    text-align: center;
+    text-transform: uppercase;
+    user-select: none;
+    font-variant-numeric: tabular-nums;
+  }
+  .day-section.is-today .section-head {
+    color: var(--accent);
+    box-shadow: inset 0 -2px 0 0 var(--accent);
+  }
+  .section-allday {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(var(--lanes, 1), var(--chip-h));
+    row-gap: 0.125rem;
+    padding: 0.25rem 0;
+    background: var(--paper);
+    border-bottom: 1px solid var(--line);
+  }
+  .section-body {
+    display: grid;
+    grid-template-columns: repeat(var(--time-cols, 1), 4rem) minmax(0, 1fr);
+    grid-template-rows: 1fr;
+    min-height: calc(24 * var(--hour-min));
+    isolation: isolate;
+  }
   .week-body {
     display: grid;
     grid-template-columns: repeat(var(--time-cols, 1), 4rem) repeat(var(--week-cols, 7), minmax(0, 1fr));
@@ -990,7 +1286,8 @@
   .time-zone {
     border-right: 1px solid var(--line);
   }
-  .week-body .time-col {
+  .week-body .time-col,
+  .section-body .time-col {
     display: grid;
     grid-template-rows: repeat(24, minmax(var(--hour-min), 1fr));
   }
@@ -1076,10 +1373,35 @@
     position: absolute;
     left: 0;
     right: 0;
-    bottom: 0;
-    height: 0.4rem;
+    height: 0.625rem;
     cursor: ns-resize;
     z-index: 1;
+  }
+  .block-resize.is-start {
+    top: -0.3125rem;
+  }
+  .block-resize.is-end {
+    bottom: -0.3125rem;
+  }
+  .block-resize::after {
+    content: '';
+    position: absolute;
+    left: 30%;
+    right: 30%;
+    top: 0.1875rem;
+    height: 0.25rem;
+    border-radius: 9999px;
+    background: color-mix(in srgb, var(--paper) 90%, transparent);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+    opacity: 0;
+    transition: opacity 0.1s ease;
+  }
+  .block:hover .block-resize::after,
+  .block-resize:hover::after {
+    opacity: 1;
+  }
+  .ghost.is-hover {
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
   }
   .ghost {
     position: absolute;
@@ -1196,6 +1518,23 @@
   .month-cell.is-other-month .month-date {
     opacity: 0.4;
   }
+  .month-cell.is-create-target {
+    background: color-mix(in srgb, var(--accent) 14%, var(--paper));
+    outline: 1px dashed var(--accent);
+    outline-offset: -2px;
+  }
+  .month-cell.is-copy-grab {
+    cursor: grab;
+  }
+  .month-cell.is-copy-source {
+    cursor: grabbing;
+    background: color-mix(in srgb, var(--accent) 8%, var(--paper));
+  }
+  .month-cell.is-copy-target {
+    background: color-mix(in srgb, var(--accent) 18%, var(--paper));
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
   .month-cell.is-today .month-date {
     color: var(--accent);
     font-weight: 700;
@@ -1244,6 +1583,12 @@
     padding: 0.75rem 1rem 1.5rem;
   }
   .agenda-day {
+    align-self: stretch;
+    border: 0;
+    font: inherit;
+    text-align: left;
+    text-transform: uppercase;
+    cursor: pointer;
     position: sticky;
     top: 0;
     z-index: 1;
@@ -1262,9 +1607,24 @@
     flex-direction: column;
     gap: 0.25rem;
   }
+  .agenda-section {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+  .agenda-availability {
+    display: grid;
+    grid-template-columns: repeat(24, minmax(0, 1fr));
+    height: 0.5rem;
+    border-radius: 9999px;
+    overflow: hidden;
+    background: var(--paper-2);
+  }
+  .agenda-hour.is-off {
+    background: color-mix(in srgb, var(--ink-3) 35%, var(--paper-2));
+  }
   .agenda-item {
-    height: 3.5rem;
-    container-type: size;
+    min-width: 0;
   }
   .agenda-empty {
     padding: 2rem 0;

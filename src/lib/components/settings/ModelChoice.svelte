@@ -13,10 +13,11 @@
     selection?: ModelSelection
     defaults?: ModelDefaults
     class?: string
+    disabled?: boolean
     onchange?: (selection: ModelSelection) => void | Promise<void>
   }
 
-  let { label, testid, feature, selection, defaults, class: className = 'w-[min(22rem,44vw)]', onchange }: Props = $props()
+  let { label, testid, feature, selection, defaults, class: className = 'w-[min(22rem,44vw)]', disabled = false, onchange }: Props = $props()
 
   let connections = $state<IntelligenceConnection[]>([])
   let claude = $state<string | null>(null)
@@ -57,9 +58,9 @@
   }
 </script>
 
-<span class="flex min-w-0 items-center gap-1.5">
+<span class="flex min-w-0 items-center gap-1.5 {disabled ? 'opacity-40' : ''}" inert={disabled}>
   {#if picker.missing}
-    <IconButton size="sm" tone="warn" icon="lucide:triangle-alert" testid="model-missing-{testid}" label={t('settings.models.missing', { choice: picker.label })} onclick={() => (opened = true)} />
+    <IconButton size="sm" tone="warn" {disabled} icon="lucide:triangle-alert" testid="model-missing-{testid}" label={t('settings.models.missing', { choice: picker.label })} onclick={() => (opened = true)} />
   {/if}
   <Select
     size="sm"
@@ -74,7 +75,7 @@
     onchange={choose}
   />
   {#if picker.own}
-    <IconButton size="sm" icon="lucide:rotate-ccw" testid="model-reset-{testid}" label={t('settings.models.reset')} onclick={() => choose('')} />
+    <IconButton size="sm" {disabled} icon="lucide:rotate-ccw" testid="model-reset-{testid}" label={t('settings.models.reset')} onclick={() => choose('')} />
   {/if}
 </span>
 {#if failure}

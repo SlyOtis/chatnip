@@ -93,11 +93,11 @@
   });
 
   const intervals = $derived([
-    { value: '1', label: t('common.minutes', { count: 1 }), mono: true },
-    { value: '5', label: t('common.minutes', { count: 5 }), mono: true },
-    { value: '10', label: t('common.minutes', { count: 10 }), mono: true },
-    { value: '30', label: t('common.minutes', { count: 30 }), mono: true },
-    { value: '60', label: t('common.hours', { count: 1 }), mono: true },
+    { value: '1', label: t('common.minutes', { count: 1 }) },
+    { value: '5', label: t('common.minutes', { count: 5 }) },
+    { value: '10', label: t('common.minutes', { count: 10 }) },
+    { value: '30', label: t('common.minutes', { count: 30 }) },
+    { value: '60', label: t('common.hours', { count: 1 }) },
   ]);
 
   function reducedMotion(): boolean {
@@ -211,7 +211,7 @@
   {#if key === 'nav'}
   <nav class="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto px-2 pt-12 pb-4" aria-label={t('common.settings')} style:--icon-cell="1.75rem">
     <p class="mb-2 px-2 text-[15px] font-semibold tracking-tight text-ink">{t('common.settings')}</p>
-    <label class="mb-2 grid h-8 grid-cols-[var(--icon-cell)_minmax(0,1fr)] items-center border-b border-line text-ink-3 focus-within:border-ink-3">
+    <label class="mb-2 grid h-8 grid-cols-[var(--icon-cell)_minmax(0,1fr)] items-center rounded-[0.5rem] bg-paper-3 text-ink-3 focus-within:ring-2 focus-within:ring-accent">
       <Icon icon="lucide:search" class="justify-self-center text-[14px]" />
       <input data-testid="settings-search" class="h-full min-w-0 bg-transparent text-[13.5px] text-ink outline-none placeholder:text-ink-3" type="text" placeholder={t('settings.search')} aria-label={t('settings.search')} bind:value={query} onkeydown={(e) => { if (e.key === 'Enter' && hits[0]) open(hits[0].anchor); if (e.key === 'Escape') query = '' }} />
     </label>
@@ -331,7 +331,7 @@
   {:else if id === 'messages'}
     <Section title={t('settings.messages.display')}>
       <Row id="messages.time-format" label={t('settings.messages.timeFormat')} hint={t('settings.messages.timeFormatHint')}>
-        <Segmented label={t('settings.messages.timeFormat')} value={settings?.time_format ?? '24h'} options={[{ value: '24h', label: '14:30', mono: true }, { value: '12h', label: '2:30 PM', mono: true }]} onchange={(v) => putSetting({ time_format: v })} />
+        <Segmented label={t('settings.messages.timeFormat')} size="sm" value={settings?.time_format ?? '24h'} options={[{ value: '24h', label: '14:30' }, { value: '12h', label: '2:30 PM' }]} onchange={(v) => putSetting({ time_format: v })} />
       </Row>
       <Row id="messages.timestamp-interval" label={t('settings.messages.timestampInterval')} hint={t('settings.messages.timestampIntervalHint')}>
         <Select size="sm" class="w-[clamp(9rem,30%,13rem)]" testid="timestamp-interval" dialog={t('settings.messages.timestampInterval')} value={String(settings?.message_timestamp_interval ?? 5)} options={intervals} onchange={(v) => putSetting({ message_timestamp_interval: Number(v) })} />
@@ -345,7 +345,7 @@
     </Section>
     <Section title={t('settings.messages.chat')}>
       <Row id="messages.sending" label={t('settings.messages.sending')} hint={t('settings.messages.sendingHint')}>
-        <Segmented label={t('settings.messages.sending')} size="sm" value={messageSetting($layoutSettings, 'messages.enter_sends')} options={[{ value: 'enter', label: t('settings.messages.sends', { key: '↵' }), mono: true }, { value: 'mod', label: t('settings.messages.sends', { key: '⌘↵' }), mono: true }]} onchange={(v) => putLayoutSetting('messages.enter_sends', v)} />
+        <Segmented label={t('settings.messages.sending')} size="sm" value={messageSetting($layoutSettings, 'messages.enter_sends')} options={[{ value: 'enter', label: t('settings.messages.sends', { key: '↵' }) }, { value: 'mod', label: t('settings.messages.sends', { key: '⌘↵' }) }]} onchange={(v) => putLayoutSetting('messages.enter_sends', v)} />
       </Row>
       <Row id="messages.collapse" label={t('settings.messages.collapse')} hint={t('settings.messages.collapseHint')}>
         <Segmented label={t('settings.messages.collapse')} size="sm" value={messageSetting($layoutSettings, 'messages.collapse_lines')} options={[{ value: '8', label: '8' }, { value: '16', label: '16' }, { value: '30', label: '30' }, { value: '0', label: t('common.never') }]} onchange={(v) => putLayoutSetting('messages.collapse_lines', v)} />

@@ -241,7 +241,7 @@ async fn every_registry_text_field_round_trips_after_reload() {
             wanted.push((section.clone(), key, next, secret));
         }
     }
-    for expected in ["mail.send_delay_seconds", "mail.send_notice", "voice.model_url", "intelligence.timeout_seconds", "window.card", "sync.interval_seconds", "mock.reply_seconds", "assistant.model", "ollama.host", "receipts.threshold", "actions.max_sends_per_hour", "microsoft.client_id"] {
+    for expected in ["mail.send_delay_seconds", "mail.send_notice", "intelligence.timeout_seconds", "window.card", "sync.interval_seconds", "mock.reply_seconds", "assistant.model", "ollama.host", "receipts.threshold", "actions.max_sends_per_hour", "microsoft.client_id"] {
         assert!(wanted.iter().any(|(_, k, _, _)| k == expected), "{} has no field on the settings pages", expected);
     }
     for (_, key, value, secret) in &wanted {
@@ -266,7 +266,7 @@ async fn every_registry_text_field_round_trips_after_reload() {
 #[tokio::test]
 async fn every_choice_round_trips_after_reload() {
     let app = App::fresh().await;
-    let segmented: [(&str, &str, &str, &str); 12] = [
+    let segmented: [(&str, &str, &str, &str); 11] = [
         ("messages", "messages.save-eyes", "on", "messages.save_eyes"),
         ("messages", "messages.sending", "mod", "messages.enter_sends"),
         ("messages", "messages.collapse", "30", "messages.collapse_lines"),
@@ -278,7 +278,6 @@ async fn every_choice_round_trips_after_reload() {
         ("messages", "messages.mail-delay-actions", "on", "mail.delay_actions"),
         ("messages", "messages.mail-quit", "send", "mail.quit_policy"),
         ("voice", "voice.language", "no", "voice.language"),
-        ("voice", "voice.cleanup", "off", "voice.cleanup"),
     ];
     let dialogs: [(&str, &str, &str); 3] = [("messages", "messages.breaks", "180"), ("messages", "messages.timestamp-interval", "30"), ("privacy", "privacy.idle", "5")];
     for section in ["messages", "voice", "content", "privacy"] {
@@ -339,20 +338,20 @@ async fn every_choice_round_trips_after_reload() {
 }
 
 #[tokio::test]
-async fn a_selection_dialog_searches_and_picks_with_the_keyboard() {
+async fn a_selection_menu_searches_and_picks_with_the_keyboard() {
     let app = App::fresh().await;
     visit(&app, "messages").await;
     app.click(&trigger("messages.breaks")).await;
-    app.see(&tid("select-dialog")).await;
+    app.see(&tid("select-menu")).await;
     app.type_into(&tid("select-search"), "day").await;
     app.wait("the list to filter", &format!("document.querySelectorAll({}).length === 1", js_string(&tid("select-option")))).await;
     app.press(Some(&tid("select-search")), "Enter", &[]).await;
-    app.gone(&tid("select-dialog")).await;
+    app.gone(&tid("select-menu")).await;
     settled(&app, "messages.section_gap", "day").await;
     app.click(&trigger("messages.breaks")).await;
-    app.see(&tid("select-dialog")).await;
+    app.see(&tid("select-menu")).await;
     app.press(Some(&tid("select-search")), "Escape", &[]).await;
-    app.gone(&tid("select-dialog")).await;
+    app.gone(&tid("select-menu")).await;
     assert_eq!(chosen(&app, "messages.breaks").await.as_deref(), Some("day"));
 }
 
@@ -469,6 +468,26 @@ async fn the_voice_section_shows_switched_off_then_needs_setup_without_downloadi
     app.see(&state).await;
     let setup = app.engine("get_voice_setup", json!({})).await.unwrap();
     assert_eq!(setup["ready"], json!(false));
+    let choices = setup["choices"].as_array().unwrap();
+    assert_eq!(choices.len(), 8);
+    for choice in choices {
+        let mut keys: Vec<&str> = choice.as_object().unwrap().keys().map(String::as_str).collect();
+        keys.sort();
+        assert_eq!(keys, ["file", "good_for", "name", "path", "present", "recommended", "selected", "size", "url"]);
+        assert_eq!(choice["present"], json!(false));
+    }
+    let mut files: Vec<&str> = choices.iter().map(|c| c["file"].as_str().unwrap()).collect();
+    files.sort();
+    files.dedup();
+    assert_eq!(files.len(), 8, "two choices share a file");
+    assert_eq!(choices.iter().filter(|c| c["url"].as_str().unwrap().contains("NbAiLab/")).count(), 2);
+    let recommended: Vec<&Value> = choices.iter().filter(|c| c["recommended"] == json!(true)).collect();
+    assert_eq!(recommended.len(), 1, "exactly one choice is recommended");
+    assert_eq!(recommended[0]["selected"], json!(true), "the recommended choice is selected on a fresh app");
+    assert_eq!(choices.iter().filter(|c| c["selected"] == json!(true)).count(), 1);
+    app.see(&tid("voice-choose")).await;
+    assert!(!app.exists(&tid("voice-delete")).await);
+    assert!(!app.exists(&tid("voice-cancel")).await);
     toggle(&app, "voice.enabled").await;
     settled(&app, "voice.enabled", "true").await;
     app.wait("the switch to show on", "document.getElementById('voice.enabled').querySelector('[role=switch]').getAttribute('aria-checked') === 'true'").await;
@@ -486,6 +505,64 @@ async fn the_voice_section_shows_switched_off_then_needs_setup_without_downloadi
     app.see(&state).await;
     toggle(&app, "voice.enabled").await;
     settled(&app, "voice.enabled", "false").await;
+}
+
+#[tokio::test]
+async fn a_speech_model_link_is_added_refused_when_wrong_and_removed() {
+    let app = App::fresh().await;
+    let url = "https://huggingface.co/someone/some-model/resolve/main/ggml-some.bin";
+    let added = app.engine("post_voice_link", json!({ "name": "Some model", "url": url })).await;
+    assert!(added.is_ok(), "a valid link was refused: {:?}", added);
+    let setup = app.engine("get_voice_setup", json!({})).await.unwrap();
+    let choices = setup["choices"].as_array().unwrap();
+    assert_eq!(choices.len(), 9);
+    let mine = choices.iter().find(|c| c["url"] == json!(url)).expect("the link is listed");
+    assert_eq!(mine["name"], json!("Some model"));
+    assert_eq!(mine["size"], json!(""));
+    assert_eq!(mine["file"], json!("someone--some-model--ggml-some.bin"));
+    assert_eq!(mine["present"], json!(false));
+    assert!(app.engine("post_voice_link", json!({ "name": "Again", "url": url })).await.is_err(), "a duplicate link was accepted");
+    assert!(app.engine("post_voice_link", json!({ "name": "Elsewhere", "url": "https://example.org/someone/some-model/resolve/main/m.bin" })).await.is_err(), "a non Hugging Face link was accepted");
+    assert!(app.engine("post_voice_link", json!({ "name": "Page", "url": "https://huggingface.co/someone/some-model/blob/main/m.bin" })).await.is_err(), "a page address was accepted");
+    assert!(app.engine("post_voice_link", json!({ "name": "  ", "url": "https://huggingface.co/someone/other/resolve/main/o.bin" })).await.is_err(), "an empty name was accepted");
+    assert_eq!(app.engine("get_voice_setup", json!({})).await.unwrap()["choices"].as_array().unwrap().len(), 9);
+    assert!(app.engine("delete_voice_link", json!({ "url": "https://huggingface.co/nobody/none/resolve/main/n.bin" })).await.is_err(), "an unknown link was removed");
+    let removed = app.engine("delete_voice_link", json!({ "url": url })).await;
+    assert!(removed.is_ok(), "the link was not removed: {:?}", removed);
+    let setup = app.engine("get_voice_setup", json!({})).await.unwrap();
+    let choices = setup["choices"].as_array().unwrap();
+    assert_eq!(choices.len(), 8);
+    assert!(choices.iter().all(|c| c["url"] != json!(url)));
+}
+
+#[tokio::test]
+async fn the_cleanup_section_is_disabled_and_points_to_the_ai_settings_without_a_connection() {
+    let app = App::fresh().await;
+    visit(&app, "voice").await;
+    let setup = app.engine("get_voice_setup", json!({})).await.unwrap();
+    assert_eq!(setup["cleanup_available"], json!(false), "the fresh app has a cleanup connection");
+    app.see(&tid("voice-open-ai")).await;
+    let script = "const buttons = [...document.getElementById('voice.cleanup').querySelectorAll('[role=radio]')]; return { count: buttons.length, enabled: buttons.filter((b) => !b.disabled).length }";
+    let found = app.js(script).await;
+    assert!(found["count"].as_u64().unwrap() > 0, "the cleanup options are missing");
+    assert_eq!(found["enabled"], json!(0), "a cleanup option is enabled without a connection");
+    app.click(&tid("voice-open-ai")).await;
+    app.wait_url(&href("ai.connection")).await;
+}
+
+#[tokio::test]
+async fn the_voice_section_groups_its_rows_in_three_sections_without_the_address_rows() {
+    let app = App::fresh().await;
+    visit(&app, "voice").await;
+    let script = "const ids = ['voice.enabled', 'voice.language', 'voice.hotkey', 'voice.models', 'voice.cleanup', 'voice.model-voice', 'voice.correction-delay']; const sections = [...document.querySelectorAll('section')].filter((s) => ids.some((id) => s.contains(document.getElementById(id)))); return { groups: sections.map((s) => ids.filter((id) => s.contains(document.getElementById(id)))), missing: ids.filter((id) => !document.getElementById(id)), nested: sections.some((s) => sections.some((o) => o !== s && s.contains(o))) }";
+    let found = app.js(script).await;
+    assert_eq!(found["missing"], json!([]), "voice rows missing");
+    assert_eq!(found["nested"], json!(false));
+    assert_eq!(found["groups"], json!([["voice.enabled", "voice.language", "voice.hotkey"], ["voice.models"], ["voice.cleanup", "voice.model-voice", "voice.correction-delay"]]));
+    assert!(!app.exists(&row("voice.model-url")).await);
+    assert!(!app.exists(&row("voice.vad-url")).await);
+    let registry = app.engine("get_setting_registry", json!({})).await.unwrap();
+    assert!(registry["defaults"]["voice.model_url"].is_string() && registry["defaults"]["voice.vad_url"].is_string(), "the address settings left the registry");
 }
 
 #[tokio::test]
@@ -582,9 +659,9 @@ async fn a_specific_startup_page_opens_after_a_relaunch() {
     let mut app = App::fresh().await;
     visit(&app, "general").await;
     pick(&app, "general.startup-page", "page").await;
-    app.see(&tid("select-dialog")).await;
+    app.see(&tid("select-menu")).await;
     app.click(&format!("{}[data-value=\"/main/calendar\"]", tid("select-option"))).await;
-    app.gone(&tid("select-dialog")).await;
+    app.gone(&tid("select-menu")).await;
     settled(&app, "app.startup-page", "/main/calendar").await;
     app.wait("the calendar choice to be shown", &format!("document.querySelector({})?.dataset.value === '/main/calendar'", js_string(&tid("startup-choice")))).await;
     app.goto("/main/stats").await;
@@ -695,19 +772,6 @@ async fn the_sidebar_layout_is_one_list_with_a_footer_boundary() {
     }
 }
 
-#[tokio::test]
-async fn app_registrations_show_their_fields_under_accounts_and_save() {
-    let app = App::fresh().await;
-    app.goto(&href("accounts.registrations")).await;
-    for key in ["microsoft.client_id", "microsoft.client_secret", "microsoft.tenant", "google.client_id", "google.client_secret", "slack.client_id", "slack.client_secret"] {
-        app.see(&format!("{} {}", row("accounts.registrations"), row(key))).await;
-    }
-    assert!(app.visible(&row("microsoft.client_id")).await, "the Microsoft client id field is not on screen");
-    app.fill(&row("google.client_id"), "e2e-client.apps.googleusercontent.com").await;
-    app.press(Some(&row("google.client_id")), "Enter", &[]).await;
-    settled(&app, "google.client_id", "e2e-client.apps.googleusercontent.com").await;
-}
-
 async fn wait_or_explain(app: &App, what: &str, condition: &str, explain: &str, timeout: Duration) {
     let started = Instant::now();
     while !app.check(condition).await {
@@ -759,6 +823,7 @@ async fn the_accounts_page_shows_what_a_person_acts_on_and_no_internals() {
         assert!(!shown.contains(internal), "the accounts page shows {}", internal);
     }
     assert!(!app.exists(&row("accounts.auto-replies")).await, "automatic replies belong in Actions");
+    assert!(!app.exists(&row("accounts.registrations")).await, "app registrations are not a settings section");
 }
 
 #[tokio::test]
@@ -786,6 +851,11 @@ async fn the_layouts_editor_has_one_tab_strip_a_kind_picker_and_a_panel_that_clo
     app.goto(&href("layouts")).await;
     app.see(&tid("template-header")).await;
     assert_eq!(app.count(&format!("{} {}", tid("template-header"), tid("template-tabs"))).await, 1);
+    assert_eq!(app.attr(&format!("{} [aria-checked=\"true\"]", tid("template-tabs")), "data-value").await.as_deref(), Some("both"));
+    app.see(&tid("template-code")).await;
+    app.see(&tid("template-preview")).await;
+    assert!(app.check(&format!("(() => {{ const code = document.querySelector({}).getBoundingClientRect(); const preview = document.querySelector({}).getBoundingClientRect(); return code.height > 0 && preview.height > 0 && preview.top < code.top; }})()", js_string(&tid("template-code")), js_string(&tid("template-preview")))).await, "the preview is not above the code");
+    assert_eq!(app.count(&format!("{} {}", tid("template-header"), tid("template-example"))).await, 1);
     assert_eq!(app.attr(&tid("layouts-kind"), "data-value").await.as_deref(), Some("chat"));
     app.click(&tid("layouts-kind")).await;
     app.click("[role=\"menu\"] [role=\"menuitem\"]:nth-child(2)").await;
@@ -802,4 +872,27 @@ async fn the_layouts_editor_has_one_tab_strip_a_kind_picker_and_a_panel_that_clo
 
 async fn shut(app: &App) {
     app.wait("the assistant panel to close", &format!("document.querySelector({}).getAttribute('aria-pressed') === null && document.querySelector({}).closest('[inert]') !== null", js_string(&tid("template-assistant-toggle")), js_string(&tid("template-assistant")))).await;
+}
+
+#[tokio::test]
+async fn deleting_the_voice_setup_on_a_fresh_app_succeeds_and_stays_not_ready() {
+    let app = App::fresh().await;
+    app.engine("delete_voice_setup", json!({})).await.unwrap();
+    let setup = app.engine("get_voice_setup", json!({})).await.unwrap();
+    assert_eq!(setup["ready"], json!(false));
+    assert_eq!(setup["choices"].as_array().unwrap().iter().filter(|c| c["present"] == json!(true)).count(), 0);
+}
+
+#[tokio::test]
+async fn the_choose_button_opens_the_speech_models_dialog_listing_every_choice() {
+    let app = App::fresh().await;
+    visit(&app, "voice").await;
+    app.intercept(&["post_voice_setup"]).await;
+    app.click(&tid("voice-choose")).await;
+    app.see(&tid("speech-models")).await;
+    let items = format!("{} button[data-value]", tid("speech-models"));
+    assert_eq!(app.count(&items).await, 6);
+    let setup = app.engine("get_voice_setup", json!({})).await.unwrap();
+    let selected = setup["choices"].as_array().unwrap().iter().find(|c| c["selected"] == json!(true)).unwrap()["name"].as_str().unwrap().to_string();
+    assert_eq!(app.attr(&format!("{}[data-value=\"{}\"]", items, selected), "aria-pressed").await.as_deref(), Some("true"));
 }

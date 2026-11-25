@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { formatHotkey, hotkeyMatches, insertText, joinSpans, parseHotkey, reduceVoice, replaceText, voice, VOICE_EVENT, VOICE_IDLE, voicePreview, type VoiceSnapshot } from '$lib/voice.svelte'
-import type { VoiceEvent, VoiceSetup } from '$lib/tauri/types'
+import type { VoiceChoice, VoiceEvent, VoiceSetup } from '$lib/tauri/types'
 
 const ready: VoiceSnapshot = { ...VOICE_IDLE, ready: true, phase: 'idle' }
 
@@ -99,6 +99,7 @@ describe('voice store', () => {
   const setup = (ready: boolean): VoiceSetup => ({
     settings: { enabled: ready, model: '/m.bin', vad: '/v.bin', language: 'auto', cleanup: 'live', hotkey: 'alt+space', model_url: 'https://example.org/m.bin', vad_url: 'https://example.org/v.bin', debounce_ms: 1200 },
     models: [],
+    choices: [],
     unmet: ready ? [] : [{ key: 'voice.enabled', label: 'Voice switched on' }],
     ready,
     microphone: 'authorized',
@@ -148,6 +149,61 @@ describe('voice store', () => {
     expect([voice.phase, inserted]).toEqual(['cleaning', ['hei der']])
     handlers[VOICE_EVENT]({ payload: cleaned('v-10', 'Hei der.', 'hei der') })
     expect([voice.phase, voice.text, replaced]).toEqual(['idle', 'Hei der.', [['hei der', 'Hei der.']]])
+  })
+
+  describe('choosing and deleting a speech model', () => {
+    const choice = (present: boolean): VoiceChoice => ({ name: 'ggml-base-q5_1.bin', url: 'https://example.org/ggml-base-q5_1.bin', file: 'ggml-base-q5_1.bin', size: '56 MB', good_for: 'Fast', path: '/cache/ggml-base-q5_1.bin', present, selected: false, recommended: false })
+    const calls = () => vi.mocked(invoke).mock.calls.map(([command, args]) => [command, args])
+
+    beforeEach(() => {
+      vi.mocked(invoke).mockReset()
+      vi.mocked(invoke).mockImplementation(async (command: string) => {
+        if (command === 'get_voice_setup') return setup(true)
+        return undefined
+      })
+    })
+
+    it('writes the url and the path of a downloaded model and reloads without downloading', async () => {
+      await voice.choose(choice(true))
+      expect(calls()).toEqual([
+        ['put_app_setting', { key: 'voice.model_url', value: 'https://example.org/ggml-base-q5_1.bin' }],
+        ['put_app_setting', { key: 'voice.model', value: '/cache/ggml-base-q5_1.bin' }],
+        ['get_voice_setup', undefined]
+      ])
+    })
+
+    it('writes only the url and downloads a model that is not there', async () => {
+      await voice.choose(choice(false))
+      const commands = calls().map(([command]) => command)
+      expect(calls()[0]).toEqual(['put_app_setting', { key: 'voice.model_url', value: 'https://example.org/ggml-base-q5_1.bin' }])
+      expect(calls().some(([command, args]) => command === 'put_app_setting' && (args as { key: string }).key === 'voice.model')).toBe(false)
+      expect(commands).toContain('post_voice_setup')
+      expect(calls().find(([command]) => command === 'post_voice_setup')?.[1]).toEqual({ force: false })
+    })
+
+    it('adds a link and then reloads the setup', async () => {
+      await voice.postLink('Mine', 'https://huggingface.co/a/b/resolve/main/m.bin')
+      expect(calls()).toEqual([
+        ['post_voice_link', { name: 'Mine', url: 'https://huggingface.co/a/b/resolve/main/m.bin' }],
+        ['get_voice_setup', undefined]
+      ])
+    })
+
+    it('removes a link and then reloads the setup', async () => {
+      await voice.deleteLink('https://huggingface.co/a/b/resolve/main/m.bin')
+      expect(calls()).toEqual([
+        ['delete_voice_link', { url: 'https://huggingface.co/a/b/resolve/main/m.bin' }],
+        ['get_voice_setup', undefined]
+      ])
+    })
+
+    it('deletes the setup and then reloads it', async () => {
+      await voice.deleteSetup()
+      expect(calls()).toEqual([
+        ['delete_voice_setup', undefined],
+        ['get_voice_setup', undefined]
+      ])
+    })
   })
 
   it('reports a refused start as failed', async () => {
