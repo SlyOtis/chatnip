@@ -423,7 +423,8 @@
   }
 
   function formatHour(hour: number): string {
-    return `${String(hour).padStart(2, '0')}:00`
+    const day = columns[0] ?? dayStart(selected_date)
+    return formatDate(new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour), { hour: '2-digit', minute: '2-digit' })
   }
 
   function offHours(hour: number): boolean {

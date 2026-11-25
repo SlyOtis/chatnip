@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { applyLocale, detectLocale, formatDate, formatNumber, getLocale, parseLocaleChoice, t, translate, type MessageKey } from '$lib/i18n.svelte'
 import { en } from '$lib/i18n/en'
 import { nb } from '$lib/i18n/nb'
+import { profileStore } from '$lib/tauri/profile'
 
 const placeholders = (message: unknown): string[] => [...JSON.stringify(message).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort()
 
@@ -98,5 +99,70 @@ describe('Intl formatting', () => {
     applyLocale('nb')
     expect(formatDate(date, { month: 'long' })).toBe('juni')
     expect(formatNumber(1234.5).replace(/\s/g, ' ')).toBe('1 234,5')
+  })
+})
+
+describe('formatDate with the time format setting', () => {
+  const afternoon = new Date(2025, 5, 10, 14, 30, 5)
+  const midnight = new Date(2025, 5, 10, 0, 5)
+  const clock: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' }
+  const setFormat = (format: '12h' | '24h') => profileStore.set({ data: { settings: { time_format: format } } } as never)
+
+  afterEach(() => profileStore.set(null as never))
+
+  it('shows 24 hour time when the setting is 24h', () => {
+    setFormat('24h')
+    expect(formatDate(afternoon, clock)).toBe('14:30')
+    expect(formatDate(midnight, clock)).toBe('00:05')
+  })
+
+  it('shows am and pm when the setting is 12h', () => {
+    setFormat('12h')
+    expect(formatDate(afternoon, clock)).toMatch(/^02:30\s?pm$/i)
+    expect(formatDate(midnight, clock)).toMatch(/^12:05\s?am$/i)
+  })
+
+  it('shows 24 hour time while the profile is not loaded', () => {
+    expect(formatDate(afternoon, clock)).toBe('14:30')
+    profileStore.set({ data: null } as never)
+    expect(formatDate(afternoon, clock)).toBe('14:30')
+  })
+
+  it('switches the output of the same call when the setting changes', () => {
+    setFormat('24h')
+    const before = formatDate(afternoon, clock)
+    setFormat('12h')
+    const during = formatDate(afternoon, clock)
+    setFormat('24h')
+    expect(before).toBe('14:30')
+    expect(during).toMatch(/pm$/i)
+    expect(formatDate(afternoon, clock)).toBe('14:30')
+  })
+
+  it('follows the setting in Norwegian too', () => {
+    applyLocale('nb')
+    setFormat('24h')
+    expect(formatDate(afternoon, clock)).toMatch(/^14[:.]30$/)
+    setFormat('12h')
+    expect(formatDate(afternoon, clock)).toMatch(/^02:30\s?p\.?m\.?$/i)
+  })
+
+  it('applies the setting to timeStyle', () => {
+    setFormat('24h')
+    expect(formatDate(afternoon, { timeStyle: 'short' })).toBe('14:30')
+    expect(formatDate(afternoon, { timeStyle: 'medium' })).toBe('14:30:05')
+    setFormat('12h')
+    expect(formatDate(afternoon, { timeStyle: 'short' })).toMatch(/^0?2:30\s?pm$/i)
+    expect(formatDate(afternoon, { dateStyle: 'short', timeStyle: 'medium' })).toMatch(/0?2:30:05\s?pm$/i)
+  })
+
+  it('leaves date only options identical in both formats', () => {
+    const cases: Intl.DateTimeFormatOptions[] = [{ month: 'long' }, { month: 'short', day: 'numeric' }, { dateStyle: 'medium' }, { weekday: 'long' }]
+    for (const options of cases) {
+      setFormat('24h')
+      const h23 = formatDate(afternoon, options)
+      setFormat('12h')
+      expect(formatDate(afternoon, options)).toBe(h23)
+    }
   })
 })

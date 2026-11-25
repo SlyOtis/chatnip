@@ -1,4 +1,5 @@
 import { getAppSettings, putAppSetting } from '$lib/tauri/api'
+import { profileStore } from '$lib/tauri/profile'
 import { en, type MessageKey } from '$lib/i18n/en'
 import { nb } from '$lib/i18n/nb'
 import type { Message } from '$lib/i18n/types'
@@ -8,6 +9,7 @@ export type { Message, Plural } from '$lib/i18n/types'
 
 export type Locale = 'en' | 'nb'
 export type LocaleChoice = 'system' | Locale
+export type HourCycle = 'h23' | 'h12'
 export type Params = Record<string, string | number>
 
 export const LOCALE_SETTING = 'app.locale'
@@ -17,7 +19,7 @@ const NORWEGIAN = ['nb', 'nn', 'no']
 const INTL: Record<Locale, string> = { en: 'en-GB', nb: 'nb-NO' }
 const DICTIONARIES: Record<Locale, Partial<Record<MessageKey, Message>>> = { en, nb }
 
-const state = $state<{ choice: LocaleChoice; locale: Locale }>({ choice: 'system', locale: 'en' })
+const state = $state<{ choice: LocaleChoice; locale: Locale; hourCycle: HourCycle }>({ choice: 'system', locale: 'en', hourCycle: 'h23' })
 
 const dateFormats = new Map<string, Intl.DateTimeFormat>()
 const numberFormats = new Map<string, Intl.NumberFormat>()
@@ -114,10 +116,11 @@ export function t(key: MessageKey, params?: Params): string {
 
 export function formatDate(value: Date | string | number, options: Intl.DateTimeFormatOptions = {}, locale: Locale = state.locale): string {
   const date = value instanceof Date ? value : new Date(value)
-  const id = `${locale}|${JSON.stringify(options)}`
+  const hourCycle = state.hourCycle
+  const id = `${locale}|${hourCycle}|${JSON.stringify(options)}`
   let format = dateFormats.get(id)
   if (!format) {
-    format = new Intl.DateTimeFormat(INTL[locale], options)
+    format = new Intl.DateTimeFormat(INTL[locale], options.hour !== undefined || options.timeStyle !== undefined ? { ...options, hourCycle } : options)
     dateFormats.set(id, format)
   }
   return format.format(date)
@@ -132,5 +135,9 @@ export function formatNumber(value: number, options: Intl.NumberFormatOptions = 
   }
   return format.format(value)
 }
+
+profileStore.subscribe((profile) => {
+  state.hourCycle = profile?.data?.settings?.time_format === '12h' ? 'h12' : 'h23'
+})
 
 applyLocale(parseLocaleChoice(typeof localStorage !== 'undefined' ? localStorage.getItem(KEY) : null))

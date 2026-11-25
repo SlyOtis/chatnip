@@ -4,6 +4,7 @@ import * as api from '$lib/tauri/api'
 import { messagesStore } from '$lib/tauri'
 import { plainText } from '$lib/messageKind'
 import { isHtml } from '$lib/links'
+import { formatDate } from '$lib/i18n.svelte'
 import { selection } from '$lib/reply.svelte'
 import type { Message } from '$lib/tauri/types'
 
@@ -20,7 +21,7 @@ function senderOf(message: Message): string {
 }
 
 function stampOf(message: Message): string {
-  return new Date(message.timestamp).toLocaleString()
+  return formatDate(message.timestamp, { dateStyle: 'short', timeStyle: 'medium' })
 }
 
 function filesOf(message: Message): string[] {

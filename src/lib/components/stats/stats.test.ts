@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
-import { backlog, bucket, bucketLabel, compact, deltaLabel, demoStats, diff, fastestWeekday, fileRows, fillDays, groupSentence, habits, heatmapMax, kindLabel, kindRows, leadSentence, minutes, orderGroups, pairRows, presetRange, previousRange, rampColor, rangeDays, rankingPositions, rankingValue, replySeries, senderMix, sortPeople, volumePeak, volumeSeries, weekdayReplyRows, withinShare, wordScale } from './stats'
+import { afterEach, describe, expect, it } from 'vitest'
+import { backlog, bucket, bucketLabel, compact, deltaLabel, demoStats, diff, fastestWeekday, fileRows, fillDays, groupSentence, habits, heatmapMax, hourLabel, kindLabel, kindRows, leadSentence, minutes, orderGroups, pairRows, presetRange, previousRange, rampColor, rangeDays, rankingPositions, rankingValue, replySeries, senderMix, sortPeople, volumePeak, volumeSeries, weekdayReplyRows, withinShare, wordScale } from './stats'
 import type { ResponseBucket, Stats, TimelinePoint } from '$lib/tauri/types'
+import { profileStore } from '$lib/tauri/profile'
 
 const now = new Date('2026-10-09T12:00:00')
 
@@ -246,5 +247,23 @@ describe('demo stats carry the new panels', () => {
     expect(stats.totals.human_messages + stats.totals.service_messages).toBe(stats.totals.received)
     expect(compact(stats.by_file_type[0].files)).toBeTruthy()
     expect(minutes(stats.reply_by_weekday[0].mine)).not.toBe('—')
+  })
+})
+
+describe('hourLabel', () => {
+  afterEach(() => profileStore.set(null as never))
+
+  it('labels an hour in 24 hour time by default and a missing hour with a dash', () => {
+    expect(hourLabel(9)).toBe('09:00')
+    expect(hourLabel(0)).toBe('00:00')
+    expect(hourLabel(23)).toBe('23:00')
+    expect(hourLabel(null)).toBe('—')
+    expect(hourLabel(undefined)).toBe('—')
+  })
+
+  it('labels an hour with am and pm when the time format is 12h', () => {
+    profileStore.set({ data: { settings: { time_format: '12h' } } } as never)
+    expect(hourLabel(15)).toMatch(/^03:00\s?p\.?m\.?$/i)
+    expect(hourLabel(null)).toBe('—')
   })
 })
