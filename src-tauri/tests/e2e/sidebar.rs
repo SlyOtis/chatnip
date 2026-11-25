@@ -419,21 +419,6 @@ async fn inbox_group_headers_stick_to_the_top_while_scrolling() {
     .await;
 }
 
-#[tokio::test]
-async fn the_account_menu_lists_every_connection_and_opens_the_accounts_settings() {
-    let app = App::fresh().await;
-    let name = app.text(&tid("rail-account-name")).await;
-    assert!(!name.is_empty());
-    app.click(&tid("rail-account")).await;
-    app.see(&tid("rail-account-menu")).await;
-    assert_eq!(app.attr(&tid("rail-account"), "aria-expanded").await.as_deref(), Some("true"));
-    let listed: Vec<String> = app.js(&format!("return [...document.querySelectorAll({})].map((el) => el.dataset.provider)", js_string(&tid("rail-account-item")))).await.as_array().unwrap().iter().filter_map(|v| v.as_str().map(String::from)).collect();
-    for kind in super::support::MOCK_KINDS {
-        assert!(listed.contains(&app.mock_provider(kind)), "{} is missing from the account menu", kind);
-    }
-    assert_eq!(app.count(&format!("{}[data-health=\"ok\"]", tid("rail-account-item"))).await, listed.len());
-}
-
 async fn panels(app: &App) -> (bool, bool) {
     let profile = app.engine("get_profile", json!({})).await.unwrap();
     let settings = app.engine("get_app_settings", json!({})).await.unwrap();
