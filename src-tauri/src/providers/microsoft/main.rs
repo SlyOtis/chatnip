@@ -354,7 +354,7 @@ impl ProviderTrait for MicrosoftProvider {
         let floor = since.unwrap_or_else(|| Utc::now() - Duration::days(30));
         let mut conversations = Vec::new();
 
-        let mut next = Some(format!("{}/chats?$top=50&$expand=members", api));
+        let mut next = Some(format!("{}/chats?$top=50&$expand=members,lastMessagePreview", api));
         while let Some(url) = next.take() {
             let data = self.get_json(auth, &url).await?;
             for chat in data["value"].as_array().cloned().unwrap_or_default() {
@@ -1221,8 +1221,8 @@ impl MicrosoftProvider {
 
     fn chat_conversation(chat: &Value, me_id: Option<&str>, floor: DateTime<Utc>) -> Option<ResponseConversation> {
         let external_id = chat["id"].as_str().unwrap_or("").to_string();
-        let last_updated = Self::parse_time(chat["lastUpdatedDateTime"].as_str());
-        if last_updated < floor || external_id.is_empty() {
+        let last_activity = Self::parse_time(chat["lastMessagePreview"]["createdDateTime"].as_str().or_else(|| chat["lastUpdatedDateTime"].as_str()));
+        if last_activity < floor || external_id.is_empty() {
             return None;
         }
         let members: Vec<ResponseUser> = chat["members"].as_array().cloned().unwrap_or_default().iter().map(Self::member_user).collect();
@@ -1240,7 +1240,7 @@ impl MicrosoftProvider {
             name: topic,
             conversation_type: Self::map_conversation_type(chat["chatType"].as_str().unwrap_or("unknown")),
             members,
-            last_activity: last_updated,
+            last_activity,
             metadata,
         })
     }
@@ -2216,11 +2216,17 @@ mod tests {
             Mock::given(method("GET")).and(path("/me/mailFolders/archive/messages")).respond_with(ResponseTemplate::new(404).set_body_json(serde_json::json!({ "error": { "message": "The specified folder could not be found" } }))).mount(&server).await;
             let floor = DateTime::parse_from_rfc3339("2026-10-01T00:00:00Z").unwrap().with_timezone(&Utc);
             let conversations = graph(&server, false).sync_conversations(&auth(), Some(floor)).await.unwrap();
-            assert_eq!(conversations.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), vec!["Nora Gale", "Planning"]);
+            assert_eq!(conversations.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), vec!["Nora Gale", "Ines Vale", "Planning"]);
+            assert_eq!(conversations[1].last_activity, DateTime::parse_from_rfc3339("2026-10-20T09:30:00Z").unwrap().with_timezone(&Utc));
+            assert_eq!(conversations[1].conversation_type, ConversationType::DirectMessage);
+            assert_eq!(conversations[0].last_activity, DateTime::parse_from_rfc3339("2026-10-15T08:00:00Z").unwrap().with_timezone(&Utc));
+            assert_eq!(conversations[2].last_activity, DateTime::parse_from_rfc3339("2026-10-14T12:00:00Z").unwrap().with_timezone(&Utc));
             assert_eq!(conversations[0].conversation_type, ConversationType::GroupMessage);
             assert_eq!(conversations[0].members[1].email.as_deref(), Some("nora@northwind.example"));
             assert_eq!(conversations[0].metadata["web_url"], "https://teams.microsoft.com/l/chat/19%3Aabc%40thread.v2/0?tenantId=t1");
             let requests = server.received_requests().await.unwrap();
+            let first = requests.iter().find(|r| r.url.path() == "/chats").unwrap();
+            assert_eq!(first.url.query_pairs().find(|(k, _)| k == "$expand").map(|(_, v)| v.to_string()).as_deref(), Some("members,lastMessagePreview"));
             assert!(requests.iter().all(|r| r.headers.get("authorization").map(|h| h.to_str().unwrap() == "Bearer graph-token").unwrap_or(false)));
             assert!(!requests.iter().any(|r| r.url.path() == "/me/joinedTeams"));
         }
