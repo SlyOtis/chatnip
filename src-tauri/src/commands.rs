@@ -2908,7 +2908,6 @@ pub async fn post_thread_reply(
             message.sender_id = Some("current_user".to_string());
             message.sender_name = Some("User".to_string());
             message.is_read = true;
-            message.sent_datetime = Some(now.clone());
             message
         }
     };

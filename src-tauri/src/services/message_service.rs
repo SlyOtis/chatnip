@@ -332,21 +332,13 @@ impl MessageService {
             cc_recipients: Message::parse_recipients(cc_recipients_json.as_deref()),
             bcc_recipients: Message::parse_recipients(bcc_recipients_json.as_deref()),
             conversation_id: row.get("conversation_id"),
-            chat_id: row.get("chat_id"),
-            team_id: row.get("team_id"),
-            channel_id: row.get("channel_id"),
-            importance: row.get("importance"),
             is_read: row.get("is_read"),
-            is_draft: row.get("is_draft"),
             has_attachments: row.get("has_attachments"),
             attachments: Message::parse_attachments(attachments_json.as_deref()),
             thread_id: row.try_get("thread_id").ok().flatten(),
             reply_to_id: row.get("reply_to_id"),
-            conversation_index: row.get("conversation_index"),
             created_datetime: row.get("created_datetime"),
             last_modified_datetime: row.get("last_modified_datetime"),
-            received_datetime: row.get("received_datetime"),
-            sent_datetime: row.get("sent_datetime"),
             deleted_datetime: row.get("deleted_datetime"),
             timestamp: row.get("timestamp"),
             cached_at: row.get("cached_at"),
@@ -776,7 +768,6 @@ mod tests {
         assert_eq!(message.content, Some("Test content".to_string()));
         assert_eq!(message.r#type, "chat");
         assert_eq!(message.sender_name, Some("Test User".to_string()));
-        assert_eq!(message.importance, "normal");
         assert!(!message.is_read);
         assert!(!message.has_attachments);
     }

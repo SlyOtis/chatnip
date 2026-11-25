@@ -410,21 +410,6 @@ pub async fn init_database(pool: &Pool<Sqlite>) -> Result<(), sqlx::Error> {
     ).execute(pool).await?;
     sqlx::query(
         r#"
-        CREATE TABLE IF NOT EXISTS message_template (
-            id TEXT PRIMARY KEY,
-            profile_id TEXT NOT NULL,
-            name TEXT NOT NULL,
-            content TEXT NOT NULL,
-            is_html BOOLEAN DEFAULT 0,
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL,
-            usage_count INTEGER DEFAULT 0,
-            FOREIGN KEY (profile_id) REFERENCES profile (id)
-        )
-        "#,
-    ).execute(pool).await?;
-    sqlx::query(
-        r#"
         CREATE TABLE IF NOT EXISTS profile_setting (
             id TEXT PRIMARY KEY,
             profile_id TEXT NOT NULL,
@@ -604,140 +589,6 @@ pub async fn init_database(pool: &Pool<Sqlite>) -> Result<(), sqlx::Error> {
         )
         "#,
     ).execute(pool).await?;
-    
-    sqlx::query(
-        r#"
-        CREATE TABLE IF NOT EXISTS calendar_event (
-            id TEXT PRIMARY KEY,
-            provider_id TEXT NOT NULL,
-            external_id TEXT NOT NULL,
-            
-            -- Event details
-            subject TEXT NOT NULL,
-            body_content TEXT,
-            body_content_type TEXT DEFAULT 'html',
-            location TEXT,
-            location_display_name TEXT,
-            online_meeting_url TEXT,
-            
-            -- Time and recurrence
-            start_datetime TEXT NOT NULL,
-            start_timezone TEXT,
-            end_datetime TEXT NOT NULL,
-            end_timezone TEXT,
-            is_all_day BOOLEAN DEFAULT 0,
-            recurrence_pattern TEXT,  -- JSON for complex recurrence rules
-            series_master_id TEXT,    -- Reference to the master event for recurring events
-            
-            -- Status and type
-            status TEXT DEFAULT 'confirmed',  -- confirmed, tentative, cancelled
-            event_type TEXT DEFAULT 'single_instance',  -- single_instance, occurrence, exception, series_master
-            importance TEXT DEFAULT 'normal',  -- low, normal, high
-            sensitivity TEXT DEFAULT 'normal', -- normal, personal, private, confidential
-            show_as TEXT DEFAULT 'busy',      -- free, tentative, busy, oof, working_elsewhere, unknown
-            
-            -- Organizer
-            organizer_id TEXT,
-            organizer_name TEXT,
-            organizer_email TEXT,
-            
-            -- Response tracking
-            response_status TEXT,              -- none, organizer, tentativelyAccepted, accepted, declined, notResponded
-            response_time TEXT,
-            
-            -- Attendees (JSON array)
-            attendees TEXT,                    -- JSON array of attendee objects
-            required_attendees_count INTEGER DEFAULT 0,
-            optional_attendees_count INTEGER DEFAULT 0,
-            
-            -- Categories and metadata
-            categories TEXT,                   -- JSON array of category strings
-            reminder_minutes_before_start INTEGER,
-            is_reminder_on BOOLEAN DEFAULT 0,
-            
-            -- Flags
-            is_cancelled BOOLEAN DEFAULT 0,
-            is_draft BOOLEAN DEFAULT 0,
-            has_attachments BOOLEAN DEFAULT 0,
-            
-            -- Sync metadata
-            last_modified_datetime TEXT NOT NULL,
-            created_datetime TEXT NOT NULL,
-            cached_at TEXT,
-            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            
-            UNIQUE(provider_id, external_id),
-            FOREIGN KEY (provider_id) REFERENCES provider (id),
-            FOREIGN KEY (series_master_id) REFERENCES calendar_event (id)
-        )
-        "#,
-    ).execute(pool).await?;
-    
-    sqlx::query(
-        r#"
-        CREATE TABLE IF NOT EXISTS meeting (
-            id TEXT PRIMARY KEY,
-            calendar_event_id TEXT NOT NULL,
-            provider_id TEXT NOT NULL,
-            conversation_id TEXT,              -- Link to related conversation if exists
-            
-            -- Meeting specific details
-            join_url TEXT,
-            join_phone TEXT,
-            join_meeting_id TEXT,
-            join_passcode TEXT,
-            
-            -- Recording info
-            recording_url TEXT,
-            recording_available BOOLEAN DEFAULT 0,
-            
-            -- Meeting type
-            meeting_type TEXT,                 -- teams, zoom, webex, etc.
-            meeting_provider TEXT,             -- microsoft, zoom, cisco, etc.
-            
-            -- Additional metadata
-            notes TEXT,
-            agenda TEXT,
-            
-            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            
-            FOREIGN KEY (calendar_event_id) REFERENCES calendar_event (id) ON DELETE CASCADE,
-            FOREIGN KEY (provider_id) REFERENCES provider (id),
-            FOREIGN KEY (conversation_id) REFERENCES conversation (id)
-        )
-        "#,
-    ).execute(pool).await?;
-    
-    sqlx::query(
-        r#"
-        CREATE TABLE IF NOT EXISTS calendar_attendee (
-            id TEXT PRIMARY KEY,
-            event_id TEXT NOT NULL,
-            user_id TEXT NOT NULL,             -- Always reference a user
-            
-            -- Attendance type
-            type TEXT NOT NULL,                -- required, optional, resource
-            
-            -- Response
-            response_status TEXT,              -- none, organizer, tentativelyAccepted, accepted, declined, notResponded
-            response_time TEXT,
-            response_message TEXT,
-            
-            -- Additional info
-            proposed_new_time TEXT,            -- JSON for proposed time changes
-            
-            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            
-            FOREIGN KEY (event_id) REFERENCES calendar_event (id) ON DELETE CASCADE,
-            FOREIGN KEY (user_id) REFERENCES user (id),
-            UNIQUE(event_id, user_id)
-        )
-        "#,
-    ).execute(pool).await?;
-    
     sqlx::query(
         r#"
         CREATE TABLE IF NOT EXISTS conversation_member (
@@ -983,6 +834,7 @@ pub async fn init_database(pool: &Pool<Sqlite>) -> Result<(), sqlx::Error> {
     sqlx::query("CREATE UNIQUE INDEX IF NOT EXISTS event_remote ON event (calendar_id, external_id) WHERE external_id IS NOT NULL").execute(pool).await?;
     sqlx::query("CREATE INDEX IF NOT EXISTS event_profile_range ON event (profile_id, starts_at, ends_at)").execute(pool).await?;
     rename_media_tables(pool).await?;
+    retire_unused_tables(pool).await;
     crate::models::content::schema(pool).await?;
     crate::models::action::schema(pool).await?;
     crate::services::link_service::schema(pool).await?;
@@ -1147,7 +999,6 @@ mod tests {
             "assets",
             "assistant_run",
             "bookmarked_message",
-            "calendar_attendee",
             "case_expectation",
             "chat",
             "chat_action",
@@ -1155,7 +1006,6 @@ mod tests {
             "case_file",
             "case_item",
             "case_rule",
-            "calendar_event",
             "conversation",
             "conversation_link",
             "conversation_member",
@@ -1167,13 +1017,11 @@ mod tests {
             "content_item",
             "content_group",
             "content_group_item",
-            "meeting",
             "merge_group",
             "merge_group_conversation",
             "merge_group_member",
             "message",
             "message_reactions",
-            "message_template",
             "pinned_message",
             "profile",
             "profile_setting",
@@ -1384,6 +1232,21 @@ pub async fn rename_label_tables(pool: &Pool<Sqlite>) -> Result<(), sqlx::Error>
         sqlx::query("UPDATE OR IGNORE mock_seed SET key = 'tagged' WHERE key = ?1").bind(concat!("label", "led")).execute(pool).await?;
     }
     Ok(())
+}
+
+pub async fn retire_unused_tables(pool: &Pool<Sqlite>) {
+    for table in ["calendar_event", "calendar_attendee", "meeting", "message_template"] {
+        let retired = format!("{}_retired", table);
+        match (table_exists(pool, table).await, table_exists(pool, &retired).await) {
+            (Ok(true), Ok(false)) => {
+                if let Err(e) = sqlx::query(&format!("ALTER TABLE {} RENAME TO {}", table, retired)).execute(pool).await {
+                    log::warn!("Failed to retire table {}: {}", table, e);
+                }
+            }
+            (Err(e), _) | (_, Err(e)) => log::warn!("Failed to check table {}: {}", table, e),
+            _ => {}
+        }
+    }
 }
 
 pub async fn rename_media_tables(pool: &Pool<Sqlite>) -> Result<(), sqlx::Error> {
