@@ -4,7 +4,7 @@
   import { userInboxes } from '$lib/inboxes'
   import { VIEW_TITLES, type InboxView } from '$lib/inbox'
   import { Row, Segmented, Select } from '$lib/components/ui'
-  import { getCachedStartup, inboxRoute, INBOX_ROUTE, loadStartupSettings, putStartupPage, STARTUP_LAST } from '$lib/startup'
+  import { choiceRoute, getCachedStartup, inboxRoute, INBOX_ROUTE, loadStartupSettings, putStartupPage, STARTUP_LAST } from '$lib/startup'
   import { featureShown } from '$lib/settings'
   import { t, type MessageKey } from '$lib/i18n.svelte'
 
@@ -66,7 +66,8 @@
   ])
 
   const choices = $derived(parts.flatMap((part) => part.items.map((item) => ({ value: item.route, label: item.label, icon: item.icon, color: item.color, group: t(part.title) }))))
-  const known = $derived(choices.some((item) => item.value === choice))
+  const current = $derived(choiceRoute(choice))
+  const known = $derived(choices.some((item) => item.value === current))
 
   async function put(next: string) {
     try {
@@ -92,7 +93,7 @@
 </Row>
 {#if mode === 'page'}
   <Row label={t('settings.startup.page')} hint={t('settings.startup.find')}>
-    <Select size="sm" class="w-[clamp(16rem,55%,28rem)]" testid="startup-choice" dialog={t('settings.startup.label')} placeholder={t('settings.startup.gone')} value={known ? choice : ''} options={choices} bind:open={picking} onchange={put} />
+    <Select size="sm" class="w-[clamp(16rem,55%,28rem)]" testid="startup-choice" dialog={t('settings.startup.label')} placeholder={t('settings.startup.gone')} value={known ? current : ''} options={choices} bind:open={picking} onchange={put} />
   </Row>
 {/if}
 {#if failure}

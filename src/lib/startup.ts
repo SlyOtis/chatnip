@@ -115,6 +115,10 @@ export function chosenRoute(settings: StartupSettings): string | null {
   return settings.choice === STARTUP_LAST ? sanitizeRoute(settings.last) : sanitizeRoute(settings.choice)
 }
 
+export function choiceRoute(route: string): string {
+  return /^\/main\/profile\/[^/?#]+([?#]|$)/.test(route) ? SETTINGS_PATH : route
+}
+
 export function parseStartupChoice(value: string | null | undefined): string {
   return sanitizeRoute(value) ?? STARTUP_LAST
 }

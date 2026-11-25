@@ -14,7 +14,7 @@ const api = vi.hoisted(() => ({
 
 vi.mock('$lib/tauri/api', () => api)
 
-import { chosenRoute, flushLastRoute, setupReady, setupRoute, SETUP_PROVIDERS, SETUP_WELCOME, getStartupSettings, getStartupTarget, inboxRoute, INBOX_ROUTE, LAST_ROUTE_SETTING, MAIN_ROUTE, parseStartupChoice, putLastRoute, putStartupPage, SAVE_DELAY_MS, sanitizeRoute, STARTUP_PAGE_SETTING, trackedRoute, type InboxState } from './startup'
+import { chosenRoute, choiceRoute, flushLastRoute, setupReady, setupRoute, SETUP_PROVIDERS, SETUP_WELCOME, getStartupSettings, getStartupTarget, inboxRoute, INBOX_ROUTE, LAST_ROUTE_SETTING, MAIN_ROUTE, parseStartupChoice, putLastRoute, putStartupPage, SAVE_DELAY_MS, sanitizeRoute, STARTUP_PAGE_SETTING, trackedRoute, type InboxState } from './startup'
 
 const plain: InboxState = { inbox: null, view: 'inbox', group: null, tag: null }
 
@@ -77,6 +77,26 @@ describe('sanitizeRoute and choices', () => {
     expect(parseStartupChoice('/main/stats')).toBe('/main/stats')
     expect(chosenRoute({ choice: 'last', last: '/main/calendar' })).toBe('/main/calendar')
     expect(chosenRoute({ choice: '/main/stats', last: '/main/calendar' })).toBe('/main/stats')
+  })
+})
+
+describe('choiceRoute', () => {
+  it('maps a settings section to the settings choice', () => {
+    expect(choiceRoute('/main/profile/general')).toBe('/main/profile')
+    expect(choiceRoute('/main/profile/general#anchor')).toBe('/main/profile')
+    expect(choiceRoute('/main/profile/ai?tab=x')).toBe('/main/profile')
+    expect(choiceRoute('/main/profile/ai?tab=x#ai.claude')).toBe('/main/profile')
+  })
+
+  it('leaves every other route unchanged', () => {
+    expect(choiceRoute('/main/profile')).toBe('/main/profile')
+    expect(choiceRoute('/main/profile-x')).toBe('/main/profile-x')
+    expect(choiceRoute('/main/profile/')).toBe('/main/profile/')
+    expect(choiceRoute('/main/conversation?inbox=x')).toBe('/main/conversation?inbox=x')
+  })
+
+  it('still opens the stored section route', () => {
+    expect(chosenRoute({ choice: '/main/profile/general', last: null })).toBe('/main/profile/general')
   })
 })
 
