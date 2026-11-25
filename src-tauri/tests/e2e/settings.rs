@@ -772,19 +772,6 @@ async fn the_sidebar_layout_is_one_list_with_a_footer_boundary() {
     }
 }
 
-#[tokio::test]
-async fn app_registrations_show_their_fields_under_accounts_and_save() {
-    let app = App::fresh().await;
-    app.goto(&href("accounts.registrations")).await;
-    for key in ["microsoft.client_id", "microsoft.client_secret", "microsoft.tenant", "google.client_id", "google.client_secret", "slack.client_id", "slack.client_secret"] {
-        app.see(&format!("{} {}", row("accounts.registrations"), row(key))).await;
-    }
-    assert!(app.visible(&row("microsoft.client_id")).await, "the Microsoft client id field is not on screen");
-    app.fill(&row("google.client_id"), "e2e-client.apps.googleusercontent.com").await;
-    app.press(Some(&row("google.client_id")), "Enter", &[]).await;
-    settled(&app, "google.client_id", "e2e-client.apps.googleusercontent.com").await;
-}
-
 async fn wait_or_explain(app: &App, what: &str, condition: &str, explain: &str, timeout: Duration) {
     let started = Instant::now();
     while !app.check(condition).await {
@@ -836,6 +823,7 @@ async fn the_accounts_page_shows_what_a_person_acts_on_and_no_internals() {
         assert!(!shown.contains(internal), "the accounts page shows {}", internal);
     }
     assert!(!app.exists(&row("accounts.auto-replies")).await, "automatic replies belong in Actions");
+    assert!(!app.exists(&row("accounts.registrations")).await, "app registrations are not a settings section");
 }
 
 #[tokio::test]

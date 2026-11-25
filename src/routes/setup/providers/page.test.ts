@@ -34,7 +34,6 @@ describe('setup accounts step', () => {
     render(Page)
     expect(screen.queryByText(t('setup.profile.title'))).toBeNull()
     expect(screen.queryByPlaceholderText(t('setup.profile.namePlaceholder'))).toBeNull()
-    expect(screen.queryByText(t('settings.registrations.intro'))).toBeNull()
     const next = screen.getByTestId('setup-providers-continue')
     expect(next).toBeDisabled()
     expect(screen.getByText(new RegExp(t('setup.providers.needsAccount')))).toBeInTheDocument()

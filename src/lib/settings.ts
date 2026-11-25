@@ -88,7 +88,6 @@ export const SETTING_SECTIONS = [
       { id: 'mock-state', label: 'settings.connections.mockState', keywords: ['mock', 'debug', 'error', 'offline', 'rate limit', 'expired'] },
       { id: 'mock-replies', label: 'settings.connections.mockReplies', keywords: ['mock', 'debug', 'simulate', 'reply'] },
       { id: 'mock-newsletters', label: 'settings.connections.mockNewsletters', keywords: ['mock', 'debug', 'simulate', 'newsletter', 'bot'] },
-      { id: 'registrations', label: 'settings.connections.registrations', keywords: ['client id', 'secret', 'app'] },
       { id: 'sync-interval', label: 'settings.connections.syncInterval', keywords: ['sync', 'poll'] },
       { id: 'live-interval', label: 'settings.connections.liveInterval', keywords: ['sync', 'live', 'push', 'socket'] },
       { id: 'history-days', label: 'settings.connections.historyDays', keywords: ['sync', 'history'] },
