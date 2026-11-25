@@ -231,6 +231,25 @@
     }
   }
 
+  async function copyEvents(copied: CalendarEvent[], day: Date) {
+    const target = new Date(day.getFullYear(), day.getMonth(), day.getDate())
+    const problems: string[] = []
+    try {
+      for (const event of copied) {
+        const { start, end } = eventMs(event)
+        const from = new Date(start)
+        const days = Math.round((target.getTime() - new Date(from.getFullYear(), from.getMonth(), from.getDate()).getTime()) / (24 * 60 * 60 * 1000))
+        const targets = event.sources.filter((s) => s.calendar_id && s.can_write).map((s) => s.calendar_id as string)
+        const result = await api.postEvent({ draft: draftOf(event, addDays(from, days), addDays(new Date(end), days)), targets })
+        problems.push(...result.failures)
+      }
+      if (problems.length) failure = problems.join('; ')
+    } catch (e) {
+      failure = String(e)
+    }
+    await reload()
+  }
+
   function shiftSelected(ms: number, days: number): boolean {
     const event = selectedEvent
     if (sheetOpen() || !event || !canEdit(event)) return false
@@ -389,8 +408,10 @@
         onselect={(event) => (selected_id = event?.id ?? null)}
         onmove={(event, start, end) => moveEvent(event, start, end)}
         ondrop={handleDrop}
+        oncopy={copyEvents}
         onmore={() => (agendaWeeks += 1)}
         onzoom={zoomTo}
+        onspan={(value) => (span = value)}
       />
     </div>
   </div>
