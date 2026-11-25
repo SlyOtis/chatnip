@@ -1,7 +1,8 @@
 <script lang="ts">
   import { goto } from '$app/navigation'
   import type { IntelligenceConnection } from '$lib/tauri/types'
-  import { providersStore } from '$lib/tauri'
+  import { api, providersStore } from '$lib/tauri'
+  import { applyGroupProposal } from '$lib/tauri/groups'
   import AiSetup from '$lib/components/settings/AiSetup.svelte'
   import IntelligenceConnections from '$lib/components/settings/IntelligenceConnections.svelte'
   import { Button, IconButton } from '$lib/components/ui'
@@ -12,6 +13,7 @@
   let list = $state<IntelligenceConnections | null>(null)
   let checking = $state(false)
   let tools = $state(false)
+  let organise = $state(false)
   const ready = $derived(setupReady($providersStore?.data || []))
 
   async function check() {
@@ -28,9 +30,23 @@
     else goto(SETUP_PROVIDERS)
   }
 
-  function forward() {
-    if (!tools) tools = true
-    else goto(ready ? MAIN_ROUTE : SETUP_PROVIDERS)
+  async function organiseSidebar() {
+    try {
+      await applyGroupProposal(await api.postGroupProposal({ instruction: '' }))
+    } catch {}
+  }
+
+  async function forward() {
+    if (!tools) {
+      tools = true
+      return
+    }
+    if (!ready) {
+      goto(SETUP_PROVIDERS)
+      return
+    }
+    if (organise && connections.length > 0) await organiseSidebar()
+    goto(MAIN_ROUTE)
   }
 </script>
 
@@ -51,6 +67,10 @@
       <AiSetup part="developer" />
     {:else}
       <IntelligenceConnections cards bind:this={list} onchange={(next) => (connections = next)} />
+      <label class="mt-6 flex items-center gap-3 text-[14px] text-ink {connections.length ? '' : 'opacity-40'}">
+        <input type="checkbox" data-testid="setup-organise" class="accent-[var(--accent)]" disabled={connections.length === 0} bind:checked={organise} />
+        {t('setup.intelligence.organise')}
+      </label>
     {/if}
   </div>
 

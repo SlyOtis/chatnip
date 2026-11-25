@@ -508,13 +508,26 @@ async fn the_composer_voice_button_leads_to_the_missing_voice_setting() {
 }
 
 #[tokio::test]
+async fn the_ai_page_opens_the_organise_dialog_with_nothing_to_accept_and_cancel_closes_it() {
+    let app = App::fresh().await;
+    visit(&app, "ai").await;
+    app.click(&tid("organise-sidebar")).await;
+    app.see(&tid("organise-dialog")).await;
+    app.see(&tid("organise-accept")).await;
+    assert!(app.check(&format!("document.querySelector({}).disabled === true", js_string(&tid("organise-accept")))).await, "accept is enabled with no proposal");
+    app.click(&tid("organise-cancel")).await;
+    app.gone(&tid("organise-dialog")).await;
+    assert!(app.engine("get_assistant_runs", json!({ "limit": 20 })).await.unwrap().as_array().map(|r| r.is_empty()).unwrap_or(true), "a model ran");
+}
+
+#[tokio::test]
 async fn ai_model_pickers_sit_next_to_their_own_settings_and_not_on_the_ai_page() {
     let app = App::fresh().await;
     visit(&app, "ai").await;
     assert!(!app.exists(&row("ai.models")).await, "the AI page still lists a model per feature");
     let registry = app.engine("get_setting_registry", json!({})).await.unwrap();
     let features: Vec<String> = registry["features"].as_array().unwrap().iter().filter_map(|f| f["id"].as_str().map(String::from)).collect();
-    assert_eq!(features, ["threads", "assistant", "voice"]);
+    assert_eq!(features, ["threads", "assistant", "voice", "organise"]);
     for (feature, section) in [("threads", "messages"), ("assistant", "actions"), ("voice", "voice")] {
         visit(&app, section).await;
         app.see(&row(&format!("{}.model-{}", section, feature))).await;

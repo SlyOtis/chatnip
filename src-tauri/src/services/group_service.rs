@@ -1,5 +1,11 @@
-use crate::models::group::{Group, GroupQuery, GroupSort, SortDirection, KIND_QUERY, KIND_TAG};
+use crate::models::group::{Group, GroupProposal, GroupQuery, GroupSort, PostGroupProposalInput, ProposedGroup, SortDirection, KIND_QUERY, KIND_TAG};
+use crate::models::inbox::Inbox;
+use crate::models::tag::{Tag, KIND_SPLIT};
+use crate::services::action_service::AiStub;
+use crate::services::intelligence_service;
+use crate::services::link_service::clip;
 use regex::Regex;
+use serde_json::{json, Value};
 use sqlx::{Pool, Row, Sqlite};
 
 pub struct Built {
@@ -191,6 +197,163 @@ pub async fn read_conversation_ids(pool: &Pool<Sqlite>, profile_id: &str) -> Res
     Ok(read_ids(&groups, marked).into_iter().collect())
 }
 
+pub const ORGANISE_PROMPT: &str = "organise_groups";
+pub const ORGANISE_LIMIT: i64 = 120;
+const NAME_CHARS: usize = 80;
+const HINT_CHARS: usize = 160;
+const TAG_LIMIT: usize = 6;
+const SENDER_LIMIT: usize = 4;
+const SENDER_SAMPLE: i64 = 8;
+
+fn group_family(groups: &[Group], root: &str) -> std::collections::BTreeSet<String> {
+    let mut family: Vec<&str> = vec![root];
+    let mut index = 0;
+    while index < family.len() {
+        let parent = family[index];
+        for child in groups.iter().filter(|g| g.parent_id.as_deref() == Some(parent)) {
+            if !family.contains(&child.id.as_str()) {
+                family.push(child.id.as_str());
+            }
+        }
+        index += 1;
+    }
+    groups.iter().filter(|g| family.contains(&g.id.as_str())).flat_map(|g| g.conversation_ids.iter().cloned()).collect()
+}
+
+async fn organise_hints(pool: &Pool<Sqlite>, profile_id: &str) -> Result<Vec<Value>, String> {
+    let rows = sqlx::query(&format!("SELECT c.id, c.name, c.person_id, c.summary FROM conversation c WHERE c.deleted_at IS NULL AND {} ORDER BY c.last_activity DESC LIMIT ?2", crate::models::OWNED_BY_PROFILE))
+        .bind(profile_id)
+        .bind(ORGANISE_LIMIT)
+        .fetch_all(pool)
+        .await
+        .map_err(|e| format!("Failed to read the conversations: {}", e))?;
+    let tags: std::collections::HashMap<String, (String, String)> = Tag::all(pool, profile_id).await?.into_iter().map(|t| (t.id, (t.name, t.kind))).collect();
+    let inboxes = Inbox::all(pool, profile_id).await?;
+    let fallback = inboxes.iter().find(|i| i.is_default).map(|i| i.name.clone()).unwrap_or_else(|| crate::models::inbox::DEFAULT_NAME.to_string());
+    let groups = all(pool, profile_id).await?;
+    let linked: Vec<(&Inbox, std::collections::BTreeSet<String>)> = inboxes
+        .iter()
+        .filter(|i| !i.is_default)
+        .map(|i| (i, i.members.iter().filter(|m| m.kind == crate::models::inbox::KIND_GROUP).flat_map(|m| group_family(&groups, &m.member_id)).collect()))
+        .collect();
+    let mut hints = Vec::new();
+    for row in rows {
+        let id: String = row.get("id");
+        let name: String = row.get("name");
+        let person_id: Option<String> = row.try_get("person_id").ok().flatten();
+        let providers: Vec<String> = sqlx::query_scalar("SELECT provider_id FROM conversation_provider WHERE conversation_id = ?1")
+            .bind(&id)
+            .fetch_all(pool)
+            .await
+            .map_err(|e| format!("Failed to read the connections of a conversation: {}", e))?;
+        let tag_ids: Vec<String> = crate::models::ObjectTag::get_conversation(pool, &id).await?.into_iter().map(|t| t.tag_id).collect();
+        let inbox: Vec<String> = linked
+            .iter()
+            .filter(|(inbox, in_groups)| {
+                inbox.members.iter().any(|m| match m.kind.as_str() {
+                    crate::models::inbox::KIND_CONVERSATION => m.member_id == id,
+                    crate::models::inbox::KIND_PROVIDER => providers.contains(&m.member_id),
+                    crate::models::inbox::KIND_PERSON => person_id.as_deref() == Some(m.member_id.as_str()),
+                    crate::models::inbox::KIND_TAG => tag_ids.contains(&m.member_id),
+                    _ => false,
+                }) || in_groups.contains(&id)
+            })
+            .map(|(inbox, _)| inbox.name.clone())
+            .collect();
+        let named = |split: bool| -> Vec<String> { tag_ids.iter().filter_map(|t| tags.get(t)).filter(|(_, kind)| (kind == KIND_SPLIT) == split).map(|(n, _)| n.clone()).collect() };
+        let messages = sqlx::query("SELECT sender_name, sender_email, content, content_type FROM message WHERE conversation_id = ?1 AND deleted_datetime IS NULL ORDER BY timestamp DESC LIMIT ?2")
+            .bind(&id)
+            .bind(SENDER_SAMPLE)
+            .fetch_all(pool)
+            .await
+            .map_err(|e| format!("Failed to read the messages of a conversation: {}", e))?;
+        let members: Vec<String> = sqlx::query_scalar("SELECT COALESCE(NULLIF(u.display_name, ''), u.email, '') FROM conversation_member cm JOIN user u ON u.id = cm.user_id WHERE cm.conversation_id = ?1 LIMIT ?2")
+            .bind(&id)
+            .bind(SENDER_SAMPLE)
+            .fetch_all(pool)
+            .await
+            .map_err(|e| format!("Failed to read the members of a conversation: {}", e))?;
+        let mut senders: Vec<String> = Vec::new();
+        let written = messages.iter().map(|m| {
+            let name = m.try_get::<Option<String>, _>("sender_name").ok().flatten().unwrap_or_default();
+            let email = m.try_get::<Option<String>, _>("sender_email").ok().flatten().unwrap_or_default();
+            if name.trim().is_empty() { email } else { name }
+        });
+        for sender in written.chain(members) {
+            let sender = sender.trim().to_string();
+            if !sender.is_empty() && !senders.iter().any(|s| s.eq_ignore_ascii_case(&sender)) && senders.len() < SENDER_LIMIT {
+                senders.push(sender);
+            }
+        }
+        let summary = row
+            .try_get::<Option<String>, _>("summary")
+            .ok()
+            .flatten()
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| {
+                messages.iter().map(|m| {
+                    let content: Option<String> = m.try_get("content").ok().flatten();
+                    let content_type: Option<String> = m.try_get("content_type").ok().flatten();
+                    crate::utils::text_extraction::extract_text_from_content(content.as_deref().unwrap_or(""), content_type.as_deref().unwrap_or("text"))
+                }).find(|t| !t.trim().is_empty())
+            })
+            .unwrap_or_default();
+        let list = |items: Vec<String>| if items.is_empty() { "none".to_string() } else { items.join(", ") };
+        hints.push(json!({
+            "id": id,
+            "name": clip(&name, NAME_CHARS),
+            "inbox": if inbox.is_empty() { fallback.clone() } else { clip(&inbox.join(", "), HINT_CHARS) },
+            "split": list(named(true)),
+            "tags": list(named(false).into_iter().take(TAG_LIMIT).collect()),
+            "senders": clip(&list(senders), HINT_CHARS),
+            "summary": clip(&summary, HINT_CHARS),
+        }));
+    }
+    Ok(hints)
+}
+
+pub fn check_proposal(proposal: GroupProposal, known: &std::collections::BTreeSet<String>) -> GroupProposal {
+    let mut used: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut groups = Vec::new();
+    for group in proposal.groups {
+        let name = group.name.trim().to_string();
+        let mut ids = Vec::new();
+        for id in group.conversation_ids {
+            if known.contains(&id) && used.insert(id.clone()) {
+                ids.push(id);
+            }
+        }
+        if !name.is_empty() && !ids.is_empty() {
+            groups.push(ProposedGroup { name, conversation_ids: ids, justification: group.justification.trim().to_string() });
+        }
+    }
+    GroupProposal { reply: proposal.reply.trim().to_string(), groups }
+}
+
+pub async fn organise(pool: &Pool<Sqlite>, profile_id: &str, input: PostGroupProposalInput, ai: Option<AiStub>) -> Result<GroupProposal, String> {
+    let hints = organise_hints(pool, profile_id).await?;
+    if hints.is_empty() {
+        return Ok(GroupProposal { reply: "There are no conversations to organise.".to_string(), groups: Vec::new() });
+    }
+    let known: std::collections::BTreeSet<String> = hints.iter().filter_map(|h| h["id"].as_str().map(String::from)).collect();
+    let previous = match &input.previous {
+        Some(previous) => serde_json::to_string(previous).map_err(|e| format!("Failed to read the previous proposal: {}", e))?,
+        None => String::new(),
+    };
+    let extra = json!({
+        "instruction": input.instruction.trim(),
+        "previous": previous,
+        "comment": input.comment.as_deref().map(str::trim).unwrap_or_default(),
+        "conversations": hints,
+    });
+    let output = match &ai {
+        Some(stub) => stub(ORGANISE_PROMPT, &extra)?,
+        None => intelligence_service::run(pool, ORGANISE_PROMPT, &Value::Null, None, extra, None).await?.output,
+    };
+    let proposal: GroupProposal = serde_json::from_value(output).map_err(|e| format!("The model did not answer with groups: {}", e))?;
+    Ok(check_proposal(proposal, &known))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -341,5 +504,125 @@ mod tests {
         assert_eq!(groups[0].name, "Old section");
         assert_eq!(groups[0].conversation_ids, vec![ids[0].clone()]);
         assert_eq!(all(&pool, &profile).await.unwrap().len(), 1);
+    }
+
+    fn recording(answer: Value) -> (AiStub, std::sync::Arc<std::sync::Mutex<Vec<Value>>>) {
+        let calls = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
+        let seen = calls.clone();
+        let stub: AiStub = std::sync::Arc::new(move |key: &str, extra: &Value| {
+            assert_eq!(key, ORGANISE_PROMPT);
+            seen.lock().unwrap().push(extra.clone());
+            Ok(answer.clone())
+        });
+        (stub, calls)
+    }
+
+    #[tokio::test]
+    async fn the_model_gets_each_conversation_with_inbox_split_tags_senders_and_a_capped_summary() {
+        let pool = test_pool().await;
+        let (profile, _m, _s, ids) = seed(&pool).await;
+        let long = "x".repeat(300);
+        sqlx::query("UPDATE conversation SET name = ?1, summary = ?2 WHERE id = ?3").bind(&long).bind(&long).bind(&ids[0]).execute(&pool).await.unwrap();
+        sqlx::query("UPDATE conversation SET summary = 'Invoices from Beta' WHERE id = ?1").bind(&ids[1]).execute(&pool).await.unwrap();
+        let split = Tag::post(&pool, &profile, "Customers", "#33aa55", KIND_SPLIT, 0, "").await.unwrap();
+        let label = Tag::post(&pool, &profile, "Urgent", "#d14a33", "tag", 1, "").await.unwrap();
+        for tag in [&split, &label] {
+            crate::models::ObjectTag::put(&pool, crate::models::tag::OBJECT_CONVERSATION, &ids[0], &tag.id, "manual", None, None).await.unwrap();
+        }
+        let user = test_user(&pool, "ola@example.com", "Ola Nordmann").await;
+        sqlx::query("INSERT INTO conversation_member (id, conversation_id, user_id) VALUES (?1, ?2, ?3)").bind(Uuid::new_v4().to_string()).bind(&ids[0]).bind(&user).execute(&pool).await.unwrap();
+        let inbox = Inbox::post(&pool, &profile, &crate::models::inbox::PostInboxInput { name: "Work".into(), icon: None, members: Some(vec![crate::models::inbox::InboxMember { kind: crate::models::inbox::KIND_CONVERSATION.into(), member_id: ids[0].clone() }]) }).await.unwrap();
+        let (stub, calls) = recording(json!({ "reply": "Ok", "groups": [] }));
+        organise(&pool, &profile, PostGroupProposalInput { instruction: "  by customer  ".into(), ..Default::default() }, Some(stub)).await.unwrap();
+        let sent = calls.lock().unwrap().clone();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["instruction"], "by customer");
+        let conversations = sent[0]["conversations"].as_array().unwrap();
+        assert_eq!(conversations.len(), 3);
+        let hint = |id: &str| conversations.iter().find(|h| h["id"] == id).unwrap().clone();
+        let alpha = hint(&ids[0]);
+        assert_eq!(alpha["inbox"], inbox.name);
+        assert_eq!(alpha["split"], "Customers");
+        assert_eq!(alpha["tags"], "Urgent");
+        assert!(alpha["senders"].as_str().unwrap().contains("Test User") && alpha["senders"].as_str().unwrap().contains("Ola Nordmann"), "{}", alpha["senders"]);
+        assert!(alpha["name"].as_str().unwrap().chars().count() <= 80);
+        assert!(alpha["summary"].as_str().unwrap().chars().count() <= 160);
+        assert!(alpha["senders"].as_str().unwrap().chars().count() <= 160);
+        let beta = hint(&ids[1]);
+        assert_eq!(beta["summary"], "Invoices from Beta");
+        assert_eq!(beta["split"], "none");
+        assert_eq!(beta["tags"], "none");
+        assert_ne!(beta["inbox"], inbox.name);
+    }
+
+    #[tokio::test]
+    async fn the_answer_keeps_only_known_conversations_once_and_groups_with_a_name_and_conversations() {
+        let pool = test_pool().await;
+        let (profile, _m, _s, ids) = seed(&pool).await;
+        let answer = json!({
+            "reply": "  Here  ",
+            "groups": [
+                { "name": "First", "conversation_ids": [ids[0], "ghost", ids[1]], "justification": " why " },
+                { "name": "Second", "conversation_ids": [ids[1], ids[2]], "justification": "again" },
+                { "name": "  ", "conversation_ids": [ids[2]], "justification": "no name" },
+                { "name": "Empty", "conversation_ids": [], "justification": "nothing" },
+                { "name": "Ghosts", "conversation_ids": ["ghost"], "justification": "unknown only" }
+            ]
+        });
+        let (stub, _) = recording(answer);
+        let proposal = organise(&pool, &profile, PostGroupProposalInput::default(), Some(stub)).await.unwrap();
+        assert_eq!(proposal.reply, "Here");
+        assert_eq!(proposal.groups.len(), 2);
+        assert_eq!(proposal.groups[0].name, "First");
+        assert_eq!(proposal.groups[0].conversation_ids, vec![ids[0].clone(), ids[1].clone()]);
+        assert_eq!(proposal.groups[0].justification, "why");
+        assert_eq!(proposal.groups[1].conversation_ids, vec![ids[2].clone()]);
+    }
+
+    #[test]
+    fn check_proposal_drops_a_conversation_already_filed_and_a_group_left_empty() {
+        let known: std::collections::BTreeSet<String> = ["a", "b"].iter().map(|s| s.to_string()).collect();
+        let checked = check_proposal(
+            GroupProposal {
+                reply: String::new(),
+                groups: vec![
+                    ProposedGroup { name: "One".into(), conversation_ids: vec!["a".into(), "a".into()], justification: String::new() },
+                    ProposedGroup { name: "Two".into(), conversation_ids: vec!["a".into()], justification: String::new() },
+                    ProposedGroup { name: "Three".into(), conversation_ids: vec!["b".into(), "z".into()], justification: String::new() },
+                ],
+            },
+            &known,
+        );
+        assert_eq!(checked.groups.iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), vec!["One", "Three"]);
+        assert_eq!(checked.groups[0].conversation_ids, vec!["a".to_string()]);
+        assert_eq!(checked.groups[1].conversation_ids, vec!["b".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn with_no_conversations_the_model_is_not_asked() {
+        let pool = test_pool().await;
+        let profile = test_profile(&pool).await;
+        let (stub, calls) = recording(json!({ "reply": "never", "groups": [] }));
+        let proposal = organise(&pool, &profile, PostGroupProposalInput { instruction: "anything".into(), ..Default::default() }, Some(stub)).await.unwrap();
+        assert!(calls.lock().unwrap().is_empty());
+        assert!(proposal.groups.is_empty());
+        assert!(!proposal.reply.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_redo_sends_the_previous_proposal_and_the_comment() {
+        let pool = test_pool().await;
+        let (profile, _m, _s, ids) = seed(&pool).await;
+        let previous = GroupProposal { reply: "Before".into(), groups: vec![ProposedGroup { name: "Old name".into(), conversation_ids: vec![ids[0].clone()], justification: "first try".into() }] };
+        let (stub, calls) = recording(json!({ "reply": "After", "groups": [] }));
+        organise(&pool, &profile, PostGroupProposalInput { instruction: String::new(), previous: Some(previous), comment: Some("  rename it  ".into()) }, Some(stub)).await.unwrap();
+        let sent = calls.lock().unwrap().clone();
+        assert_eq!(sent[0]["comment"], "rename it");
+        let echoed: GroupProposal = serde_json::from_str(sent[0]["previous"].as_str().unwrap()).unwrap();
+        assert_eq!(echoed.groups[0].name, "Old name");
+        let (first, calls) = recording(json!({ "reply": "First", "groups": [] }));
+        organise(&pool, &profile, PostGroupProposalInput::default(), Some(first)).await.unwrap();
+        assert_eq!(calls.lock().unwrap()[0]["previous"], "");
+        assert_eq!(calls.lock().unwrap()[0]["comment"], "");
     }
 }

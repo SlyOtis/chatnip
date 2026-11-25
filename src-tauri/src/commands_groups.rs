@@ -1,4 +1,4 @@
-use crate::models::group::{Group, GroupItemsInput, GroupQuery, PostGroupInput, PutGroupInput};
+use crate::models::group::{Group, GroupItemsInput, GroupProposal, GroupQuery, PostGroupInput, PostGroupProposalInput, PutGroupInput};
 use crate::models::chat::{self, AttachmentOpenInput, Chat, ChatActionInput, ChatItem, GridItem, ChatNodeSpec, ChatPage, ChatRoutesInput, PostChatInput, PostChatMessageInput, PutChatInput};
 use crate::services::{attachment_service, chat_service, group_service};
 use crate::ChatnipService;
@@ -23,6 +23,12 @@ pub async fn post_group(service: State<'_, ChatnipService>, window: Window, inpu
     let created = Group::post(service.db(), &profile, &input).await?;
     let groups = emit_groups(&service, &window).await?;
     Ok(groups.into_iter().find(|g| g.id == created.id).unwrap_or(created))
+}
+
+#[tauri::command]
+pub async fn post_group_proposal(service: State<'_, ChatnipService>, input: PostGroupProposalInput) -> Result<GroupProposal, String> {
+    let profile = crate::models::Profile::get_active_id(service.db()).await?;
+    group_service::organise(service.db(), &profile, input, None).await
 }
 
 #[tauri::command]
