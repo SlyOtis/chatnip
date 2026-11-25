@@ -1,10 +1,6 @@
 import type { Component } from 'svelte'
 
-<<<<<<< HEAD
-export type DialogName = 'add-account' | 'event-create' | 'event-detail' | 'search' | 'shortcuts' | 'channel-browser' | 'discuss' | 'email-compose' | 'forward' | 'image-upload' | 'new-chat' | 'set-status' | 'icon-picker' | 'emoji-picker' | 'gif-picker' | 'tag-editor' | 'chat-dialog' | 'identity-add' | 'stats-sender' | 'group-editor' | 'inbox-editor' | 'origin-editor' | 'play' | 'prompt-editor' | 'expectation-editor' | 'case-picker' | 'case-rule' | 'content-picker' | 'content-import' | 'speech-models'
-=======
-export type DialogName = 'add-account' | 'event-create' | 'event-detail' | 'search' | 'shortcuts' | 'channel-browser' | 'discuss' | 'email-compose' | 'forward' | 'image-upload' | 'new-chat' | 'set-status' | 'icon-picker' | 'emoji-picker' | 'gif-picker' | 'tag-editor' | 'chat-dialog' | 'identity-add' | 'stats-sender' | 'group-editor' | 'inbox-editor' | 'origin-editor' | 'organise' | 'play' | 'prompt-editor' | 'expectation-editor' | 'case-picker' | 'case-rule' | 'content-picker' | 'content-import'
->>>>>>> main
+export type DialogName = 'add-account' | 'event-create' | 'event-detail' | 'search' | 'shortcuts' | 'channel-browser' | 'discuss' | 'email-compose' | 'forward' | 'image-upload' | 'new-chat' | 'set-status' | 'icon-picker' | 'emoji-picker' | 'gif-picker' | 'tag-editor' | 'chat-dialog' | 'identity-add' | 'stats-sender' | 'group-editor' | 'inbox-editor' | 'origin-editor' | 'organise' | 'play' | 'prompt-editor' | 'expectation-editor' | 'case-picker' | 'case-rule' | 'content-picker' | 'content-import' | 'speech-models'
 
 export const DIALOGS: Record<DialogName, () => Promise<{ default: Component<never> }>> = {
   'add-account': () => import('$lib/components/settings/AddAccount.svelte') as Promise<{ default: Component<never> }>,
