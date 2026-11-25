@@ -30,7 +30,7 @@
   let source = $state(untrack(() => value.trim() || defaultTemplate(kind)))
   type Mode = 'code' | 'preview' | 'both'
 
-  let mode = $state<Mode>('code')
+  let mode = $state<Mode>('both')
   let theme = $state<'day' | 'night'>('day')
   let picked = $state('')
   let diagnostics = $state<ActionDiagnostic[]>([])
@@ -154,11 +154,8 @@
 {/snippet}
 
 {#snippet previewView()}
-  <div class="no-scrollbar flex h-full min-h-0 flex-col gap-3 overflow-y-auto p-4">
-    <Select size="sm" bind:value={picked} options={pickable} />
-    <div class="rounded-[0.75rem] p-4 {theme === 'night' ? 'frost-dark bg-[#211e1b]' : 'frost-light bg-[#faf8f4]'}">
-      <TemplateFrame {source} props={preview} onerror={(message) => (runtimeError = message)} oncompiled={(found) => { if (found.length) checked = 'failed' }} />
-    </div>
+  <div class="no-scrollbar flex h-full min-h-0 flex-col gap-3 overflow-y-auto bg-[var(--glass)] p-4 {theme === 'night' ? 'frost-dark' : 'frost-light'}">
+    <TemplateFrame {source} props={preview} onerror={(message) => (runtimeError = message)} oncompiled={(found) => { if (found.length) checked = 'failed' }} />
     {#if dry}
       <div class="flex flex-col gap-1">
         <span class="text-[12px] font-medium uppercase tracking-wide text-ink-3">{t('actions.template.would')}</span>
@@ -185,6 +182,9 @@
     {#snippet left()}
       <Segmented label={t('actions.template.editor')} testid="template-tabs" value={mode} options={[{ value: 'preview', label: t('actions.template.preview') }, { value: 'code', label: t('actions.inspector.code') }, { value: 'both', label: t('actions.template.both') }]} onchange={(v) => (mode = v as Mode)} />
       {@render picker?.()}
+      {#if mode !== 'code'}
+        <Select size="sm" testid="template-example" bind:value={picked} options={pickable} />
+      {/if}
     {/snippet}
     {#snippet right()}
       {#if mode !== 'code'}
@@ -207,12 +207,12 @@
       {#snippet pane(key)}
         {#if key === 'content'}
           <div class="flex h-full min-h-0 flex-col">
-            <div class="grid min-h-0 flex-1 {mode === 'both' ? 'grid-cols-2' : 'grid-cols-1'}">
-    {#if mode !== 'preview'}
-      <section class="min-h-0 min-w-0 {mode === 'both' ? 'border-r border-line' : ''}" data-testid="template-code">{@render codeView()}</section>
-    {/if}
+            <div class="grid min-h-0 flex-1 {mode === 'both' ? 'grid-rows-2' : 'grid-rows-1'}">
     {#if mode !== 'code'}
-      <section class="min-h-0 min-w-0" data-testid="template-preview">{@render previewView()}</section>
+      <section class="min-h-0 min-w-0 {mode === 'both' ? 'border-b border-line' : ''}" data-testid="template-preview">{@render previewView()}</section>
+    {/if}
+    {#if mode !== 'preview'}
+      <section class="min-h-0 min-w-0" data-testid="template-code">{@render codeView()}</section>
     {/if}
             </div>
   {#if checked === 'ok' && !runtimeError}
