@@ -59,6 +59,7 @@ export default {
   'setup.intelligence.open': 'Open inbox',
   'setup.intelligence.back': 'Connect an account',
   'setup.intelligence.origins': { one: '{count} provider on', other: '{count} providers on' },
+  'setup.intelligence.organise': 'Group my conversations',
   'setup.tools.title': 'Work from Claude Code and the terminal.',
   'setup.tools.intro': 'Optional. The plugin lets Claude Code read and work your inboxes through Chatnip, and the command line does the same from a terminal. Both can be set up later under Settings → Developer.'
 } satisfies Dictionary

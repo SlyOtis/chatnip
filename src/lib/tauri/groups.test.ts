@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 
-import { blockedParents, buildTree, canNest, composerOpen, describeQuery, emptyQuery, flattenTree, groupConversationIds, groupFields, groupUnread, parentChoices, readIds, serializeQuery, validRegex } from './groups'
+import { invoke } from '@tauri-apps/api/core'
+import { applyGroupProposal, blockedParents, buildTree, canNest, composerOpen, describeQuery, emptyQuery, flattenTree, groupConversationIds, groupFields, groupUnread, parentChoices, readIds, serializeQuery, validRegex } from './groups'
 import type { ChatMode, Conversation, Group } from './types'
 import { directConversation } from '../../test/fixtures/conversations'
 
@@ -186,5 +187,30 @@ describe('group dialog fields', () => {
       const fields = groupFields(scope, true)
       expect(fields.has('sort') || fields.has('count') || fields.has('read')).toBe(false)
     }
+  })
+})
+
+describe('applyGroupProposal', () => {
+  it('posts each group then files its ids, and files nothing for a group without ids', async () => {
+    const calls: Array<[string, unknown]> = []
+    vi.mocked(invoke).mockImplementation(async (command: string, args?: unknown) => {
+      calls.push([command, args])
+      if (command === 'post_group') return group({ id: `new-${(args as { input: { name: string } }).input.name}` })
+      if (command === 'get_groups') return []
+      return group({})
+    })
+    await applyGroupProposal({
+      reply: 'Here',
+      groups: [
+        { name: 'Billing', conversation_ids: ['c1', 'c2'], justification: 'invoices' },
+        { name: 'Quiet', conversation_ids: [], justification: 'none' }
+      ]
+    })
+    expect(calls).toEqual([
+      ['post_group', { input: { name: 'Billing' } }],
+      ['put_group_items', { input: { group_id: 'new-Billing', conversation_ids: ['c1', 'c2'] } }],
+      ['post_group', { input: { name: 'Quiet' } }],
+      ['get_groups', undefined]
+    ])
   })
 })

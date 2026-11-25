@@ -1,9 +1,10 @@
 import { derived, writable } from 'svelte/store'
-import type { Conversation, Group, GroupQuery, GroupSort, Inbox, Tag } from './types'
-import { getGroups } from './api'
+import type { Conversation, Group, GroupProposal, GroupQuery, GroupSort, Inbox, Tag } from './types'
+import { getGroups, postGroup, putGroupItems } from './api'
 import { conversationsStore } from './conversations'
 import { openDialog } from '$lib/dialog'
 import type { GroupEditorProps, GroupEditorResult, GroupEditorScope } from '$lib/components/settings/GroupEditor.svelte'
+import type { OrganiseDialogResult } from '$lib/components/settings/OrganiseDialog.svelte'
 import { t, type MessageKey } from '$lib/i18n.svelte'
 
 export const groupsStore = writable<Group[]>([])
@@ -20,6 +21,18 @@ export const groupDialog = writable<GroupDialog | null>(null)
 
 export function openGroupEditor(scope: GroupEditorScope, group_id: string | null, parent_id: string | null): Promise<GroupEditorResult | null> {
   return openDialog<GroupEditorResult, GroupEditorProps>('group-editor', { scope, group_id, parent_id }, { width: 576, height: 640, label: t(group_id ? 'settings.group.edit' : 'settings.group.new') })
+}
+
+export function openOrganiseDialog(): Promise<OrganiseDialogResult | null> {
+  return openDialog<OrganiseDialogResult>('organise', {}, { width: 576, height: 680, label: t('settings.organise.title') })
+}
+
+export async function applyGroupProposal(proposal: GroupProposal): Promise<void> {
+  for (const proposed of proposal.groups) {
+    const group = await postGroup({ name: proposed.name })
+    if (proposed.conversation_ids.length) await putGroupItems({ group_id: group.id, conversation_ids: proposed.conversation_ids })
+  }
+  await loadGroups()
 }
 
 export async function loadGroups(): Promise<Group[]> {

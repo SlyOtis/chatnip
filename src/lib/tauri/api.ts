@@ -119,6 +119,8 @@ import type {
   PostGroupInput,
   PutGroupInput,
   GroupItemsInput,
+  GroupProposal,
+  PostGroupProposalInput,
   StatsRangeInput,
   Stats,
   IntelligenceConnection,
@@ -545,6 +547,9 @@ export async function getGroups(): Promise<Group[]> {
 }
 export async function postGroup(input: PostGroupInput): Promise<Group> {
   return await invoke('post_group', { input })
+}
+export async function postGroupProposal(input: PostGroupProposalInput): Promise<GroupProposal> {
+  return await invoke('post_group_proposal', { input })
 }
 export async function putGroup(input: PutGroupInput): Promise<Group> {
   return await invoke('put_group', { input })

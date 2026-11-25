@@ -1301,6 +1301,23 @@ export interface GroupItemsInput {
   conversation_ids: string[];
 }
 
+export interface ProposedGroup {
+  name: string;
+  conversation_ids: string[];
+  justification: string;
+}
+
+export interface GroupProposal {
+  reply: string;
+  groups: ProposedGroup[];
+}
+
+export interface PostGroupProposalInput {
+  instruction?: string;
+  previous?: GroupProposal | null;
+  comment?: string | null;
+}
+
 export interface StatsRangeInput {
   start: string;
   end: string;

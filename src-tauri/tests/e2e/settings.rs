@@ -538,13 +538,26 @@ async fn the_composer_voice_button_leads_to_the_missing_voice_setting() {
 }
 
 #[tokio::test]
+async fn the_ai_page_opens_the_organise_dialog_with_nothing_to_accept_and_cancel_closes_it() {
+    let app = App::fresh().await;
+    visit(&app, "ai").await;
+    app.click(&tid("organise-sidebar")).await;
+    app.see(&tid("organise-dialog")).await;
+    app.see(&tid("organise-accept")).await;
+    assert!(app.check(&format!("document.querySelector({}).disabled === true", js_string(&tid("organise-accept")))).await, "accept is enabled with no proposal");
+    app.click(&tid("organise-cancel")).await;
+    app.gone(&tid("organise-dialog")).await;
+    assert!(app.engine("get_assistant_runs", json!({ "limit": 20 })).await.unwrap().as_array().map(|r| r.is_empty()).unwrap_or(true), "a model ran");
+}
+
+#[tokio::test]
 async fn ai_model_pickers_sit_next_to_their_own_settings_and_not_on_the_ai_page() {
     let app = App::fresh().await;
     visit(&app, "ai").await;
     assert!(!app.exists(&row("ai.models")).await, "the AI page still lists a model per feature");
     let registry = app.engine("get_setting_registry", json!({})).await.unwrap();
     let features: Vec<String> = registry["features"].as_array().unwrap().iter().filter_map(|f| f["id"].as_str().map(String::from)).collect();
-    assert_eq!(features, ["threads", "assistant", "voice"]);
+    assert_eq!(features, ["threads", "assistant", "voice", "organise"]);
     for (feature, section) in [("threads", "messages"), ("assistant", "actions"), ("voice", "voice")] {
         visit(&app, section).await;
         app.see(&row(&format!("{}.model-{}", section, feature))).await;
@@ -803,6 +816,11 @@ async fn the_layouts_editor_has_one_tab_strip_a_kind_picker_and_a_panel_that_clo
     app.goto(&href("layouts")).await;
     app.see(&tid("template-header")).await;
     assert_eq!(app.count(&format!("{} {}", tid("template-header"), tid("template-tabs"))).await, 1);
+    assert_eq!(app.attr(&format!("{} [aria-checked=\"true\"]", tid("template-tabs")), "data-value").await.as_deref(), Some("both"));
+    app.see(&tid("template-code")).await;
+    app.see(&tid("template-preview")).await;
+    assert!(app.check(&format!("(() => {{ const code = document.querySelector({}).getBoundingClientRect(); const preview = document.querySelector({}).getBoundingClientRect(); return code.height > 0 && preview.height > 0 && preview.top < code.top; }})()", js_string(&tid("template-code")), js_string(&tid("template-preview")))).await, "the preview is not above the code");
+    assert_eq!(app.count(&format!("{} {}", tid("template-header"), tid("template-example"))).await, 1);
     assert_eq!(app.attr(&tid("layouts-kind"), "data-value").await.as_deref(), Some("chat"));
     app.click(&tid("layouts-kind")).await;
     app.click("[role=\"menu\"] [role=\"menuitem\"]:nth-child(2)").await;

@@ -242,10 +242,11 @@ pub struct ModelFeature {
     pub models: &'static [(&'static str, &'static str)],
 }
 
-pub const MODEL_FEATURES: [ModelFeature; 3] = [
+pub const MODEL_FEATURES: [ModelFeature; 4] = [
     ModelFeature { id: "threads", prompts: &["summarise_thread"], models: &[] },
     ModelFeature { id: "assistant", prompts: &["author_action", "author_template"], models: &[] },
     ModelFeature { id: "voice", prompts: &["voice_cleanup"], models: &[(crate::models::intelligence::KIND_CLAUDE_CLI, "haiku")] },
+    ModelFeature { id: "organise", prompts: &["organise_groups"], models: &[(crate::models::intelligence::KIND_OLLAMA, "qwen3:4b")] },
 ];
 
 pub const MOVED_FEATURES: [(&str, &[&str]); 6] = [
@@ -548,6 +549,15 @@ mod tests {
         assert_eq!(get_model_feature("summarise_thread").map(|f| f.id), Some("threads"));
         assert_eq!(get_model_feature("summarise_mail"), None);
         assert_eq!(get_model_feature("nothing"), None);
+    }
+
+    #[test]
+    fn organising_the_sidebar_is_the_organise_feature_with_an_ollama_default() {
+        let feature = get_model_feature("organise_groups").unwrap();
+        assert_eq!(feature.id, "organise");
+        assert_eq!(feature.get_default_model(crate::models::intelligence::KIND_OLLAMA), Some("qwen3:4b"));
+        assert_eq!(feature.get_default_model(crate::models::intelligence::KIND_CLAUDE_CLI), None);
+        assert!(AppSetting::allowed(&feature_key("organise", FEATURE_MODEL)));
     }
 
     #[tokio::test]

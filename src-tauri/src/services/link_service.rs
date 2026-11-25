@@ -113,7 +113,7 @@ fn resolve(base: &str, href: &str) -> Option<String> {
     Url::parse(base).ok()?.join(href).ok().map(String::from)
 }
 
-fn clip(text: &str, max: usize) -> String {
+pub(crate) fn clip(text: &str, max: usize) -> String {
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if text.chars().count() <= max {
         return text;

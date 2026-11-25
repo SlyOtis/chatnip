@@ -1005,6 +1005,14 @@ pub fn seeds() -> Vec<Seed> {
             schema: Some(r#"{"type":"object","properties":{"source":{"type":"string"},"explanation":{"type":"string"}},"required":["source","explanation"]}"#),
         },
         Seed {
+            key: "organise_groups",
+            name: "Organise the sidebar",
+            description: "Proposes sidebar groups and files conversations into them from each conversation's inbox, split, tags, senders and a short summary. Inboxes and splits are left as they are.",
+            system: "You organise the sidebar of Chatnip, the unified inbox on {{ .profile.name }}'s Mac, into groups. A group has a short name, the ids of the conversations filed in it and one sentence that justifies it. Each conversation line gives its id, name, inbox, split, tags, senders and a short summary; decide only from those. Answer ONLY with one JSON object, {\"reply\": \"<one short sentence to {{ .profile.name }}>\", \"groups\": [{\"name\", \"conversation_ids\", \"justification\"}]}, and nothing else: no prose around it, no code fences. Use only the ids listed, never invent one. File a conversation in at most one group, and leave out a conversation that fits none. Make groups that gather several conversations about the same subject, project, customer or kind of mail; never one group per conversation and never one group for everything. Never propose changes to inboxes or splits; they stay as they are. Follow the instruction when one is given. On a redo, start from the previous proposal and change what the comment asks for.",
+            template: "{{ if .instruction }}Instruction: {{ .instruction }}\n{{ end }}{{ if .previous }}Previous proposal:\n{{ .previous }}\n{{ end }}{{ if .comment }}Comment on the previous proposal: {{ .comment }}\n{{ end }}\nConversations:\n{{ range .conversations }}- id: {{ .id }} | name: {{ .name }} | inbox: {{ .inbox }} | split: {{ .split }} | tags: {{ .tags }} | senders: {{ .senders }} | summary: {{ .summary }}\n{{ end }}",
+            schema: Some(r#"{"type":"object","properties":{"reply":{"type":"string"},"groups":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"conversation_ids":{"type":"array","items":{"type":"string"}},"justification":{"type":"string"}},"required":["name","conversation_ids","justification"]}}},"required":["reply","groups"]}"#),
+        },
+        Seed {
             key: "classify_sender",
             name: "Human or service",
             description: "Decides whether a sender is a person or an automated service, as a second opinion on the pattern rules.",

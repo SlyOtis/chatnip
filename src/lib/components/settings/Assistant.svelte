@@ -3,11 +3,12 @@
   import { api } from '$lib/tauri'
   import type { AssistantRun } from '$lib/tauri/types'
   import { formatCost, formatDuration } from '$lib/intelligence'
-  import { Field, Row, Section, Segmented, Switch } from '$lib/components/ui'
+  import { Field, IconButton, Row, Section, Segmented, Switch } from '$lib/components/ui'
   import { formatDate, t } from '$lib/i18n.svelte'
   import IntelligenceConnections from './IntelligenceConnections.svelte'
   import SettingFields from './SettingFields.svelte'
   import type { SettingField } from '$lib/settings'
+  import { loadGroups, openOrganiseDialog } from '$lib/tauri/groups'
 
   let settings = $state<Record<string, string>>({})
   let runs = $state<(AssistantRun & { origin?: string })[]>([])
@@ -38,6 +39,10 @@
     }
   }
 
+  async function organise() {
+    if (await openOrganiseDialog()) await loadGroups()
+  }
+
   function when(iso: string): string {
     return formatDate(iso, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
   }
@@ -45,6 +50,9 @@
 
 <div>
   <Section title={t('settings.tab.assistant')} description={t('settings.assistant.description')}>
+    {#snippet actions()}
+      <IconButton icon="lucide:folder-tree" label={t('settings.organise.action')} testid="organise-sidebar" onclick={organise} />
+    {/snippet}
     {#if failure}
       <p class="mb-2 text-[13px] text-error-500">{failure}</p>
     {/if}

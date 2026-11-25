@@ -126,4 +126,6 @@ export default {
   'calendar.settings.noSecondZone': 'Ingen',
   'calendar.grid.conflict': 'Overlapper en annen hendelse',
   'calendar.grid.resize': 'Dra for å endre når den slutter',
+  'calendar.grid.zoomOut': 'Zoom ut',
+  'calendar.grid.zoomIn': 'Zoom inn',
 } satisfies Record<keyof typeof en, Message>

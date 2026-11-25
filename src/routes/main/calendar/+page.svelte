@@ -11,7 +11,7 @@
   import type { CalendarEvent, CalendarView } from '$lib/components/calendar/types'
   import type { EventDraft, EventScope, ProviderCalendar } from '$lib/tauri/types'
   import { dialogOpen, openDialog } from '$lib/dialog'
-  import { Button, IconButton, PaneGrid, Segmented, Select, Switch } from '$lib/components/ui'
+  import { Button, IconButton, PageHeader, PaneGrid, Segmented, Select, Switch } from '$lib/components/ui'
   import ProviderIcon from '$lib/components/icons/ProviderIcon.svelte'
   import { calendarSetting, canEdit, connections, eventMs, fetchRange, findGaps, joinable, joinUrl, mergeWindows, navigateDate, rangeLabel, SPAN_MAX, VIEW_LADDER, weekStartIndex, workingHours, type RangeWindow } from '$lib/calendar'
   import { addDays } from '$lib/dates'
@@ -231,6 +231,25 @@
     }
   }
 
+  async function copyEvents(copied: CalendarEvent[], day: Date) {
+    const target = new Date(day.getFullYear(), day.getMonth(), day.getDate())
+    const problems: string[] = []
+    try {
+      for (const event of copied) {
+        const { start, end } = eventMs(event)
+        const from = new Date(start)
+        const days = Math.round((target.getTime() - new Date(from.getFullYear(), from.getMonth(), from.getDate()).getTime()) / (24 * 60 * 60 * 1000))
+        const targets = event.sources.filter((s) => s.calendar_id && s.can_write).map((s) => s.calendar_id as string)
+        const result = await api.postEvent({ draft: draftOf(event, addDays(from, days), addDays(new Date(end), days)), targets })
+        problems.push(...result.failures)
+      }
+      if (problems.length) failure = problems.join('; ')
+    } catch (e) {
+      failure = String(e)
+    }
+    await reload()
+  }
+
   function shiftSelected(ms: number, days: number): boolean {
     const event = selectedEvent
     if (sheetOpen() || !event || !canEdit(event)) return false
@@ -327,19 +346,14 @@
   {#snippet pane(key)}
   {#if key === 'grid'}
   <div class="flex min-h-0 min-w-0 flex-1 flex-col">
-    <header class="flex h-12 shrink-0 items-center gap-1 border-b border-line px-4 pt-1">
-      <h1 data-testid="calendar-title" class="mr-2 text-[15px] font-semibold tracking-tight text-ink">{headerLabel}</h1>
-      <IconButton testid="calendar-prev" icon="lucide:chevron-left" label={t('common.previous')} onclick={() => navigate(-1)} />
-      <IconButton testid="calendar-next" icon="lucide:chevron-right" label={t('common.next')} onclick={() => navigate(1)} />
-      <Button testid="calendar-today" size="sm" onclick={() => (selected_date = new Date())}>{t('common.today')}</Button>
-      {#if joinNow}
-        {@const url = joinUrl(joinNow) as string}
-        <Button testid="calendar-join-now" size="sm" variant="primary" icon="lucide:video" class="ml-2" onclick={() => openUrl(url).catch(() => {})}>{t('calendar.page.joinNow', { title: joinNow.title })}</Button>
-      {/if}
-      <div class="ml-auto flex items-center gap-1">
-        <Segmented testid="calendar-view" bind:value={current_view} options={VIEW_OPTIONS} size="sm" label={t('calendar.page.view')} />
-        {#if (SPAN_MAX[current_view] ?? 1) > 1}
-          <Select testid="calendar-span" size="sm" value={String(span)} options={spanOptions} onchange={(v) => (span = Number(v))} />
+    <PageHeader testid="calendar-header">
+      {#snippet title()}
+        <span class="min-w-0 truncate">{t('app.rail.calendar')}</span>
+      {/snippet}
+      {#snippet actions()}
+        {#if joinNow}
+          {@const url = joinUrl(joinNow) as string}
+          <Button testid="calendar-join-now" size="sm" variant="primary" icon="lucide:video" onclick={() => openUrl(url).catch(() => {})}>{t('calendar.page.joinNow', { title: joinNow.title })}</Button>
         {/if}
         <Button testid="calendar-scan" icon="lucide:scan-search" busy={scanning} onclick={scan}>
           {t('calendar.page.scan')}
@@ -349,8 +363,20 @@
         </Button>
         <Button testid="calendar-export" icon="lucide:download" onclick={exportIcs}>{t('calendar.page.export')}</Button>
         <Button testid="calendar-create" variant="primary" icon="lucide:plus" onclick={() => handleCreate(nextSlot())}>{t('calendar.create.title')}</Button>
-      </div>
-    </header>
+      {/snippet}
+      {#snippet left()}
+        <Segmented testid="calendar-view" bind:value={current_view} options={VIEW_OPTIONS} size="sm" label={t('calendar.page.view')} />
+        {#if (SPAN_MAX[current_view] ?? 1) > 1}
+          <Select testid="calendar-span" size="sm" value={String(span)} options={spanOptions} onchange={(v) => (span = Number(v))} />
+        {/if}
+      {/snippet}
+      {#snippet right()}
+        <IconButton testid="calendar-today" icon="lucide:calendar" label={t('common.today')} size="sm" onclick={() => (selected_date = new Date())} />
+        <IconButton testid="calendar-prev" icon="lucide:chevron-left" label={t('common.previous')} size="sm" onclick={() => navigate(-1)} />
+        <span data-testid="calendar-title" class="min-w-0 truncate text-[13px] font-medium text-ink">{headerLabel}</span>
+        <IconButton testid="calendar-next" icon="lucide:chevron-right" label={t('common.next')} size="sm" onclick={() => navigate(1)} />
+      {/snippet}
+    </PageHeader>
 
     {#if bannerKind}
       <div data-testid="calendar-banner" data-kind={bannerKind} class="flex shrink-0 items-center gap-2 border-b border-line px-4 py-1.5 text-[12.5px] {failure ? 'text-error-500' : 'text-ink-3'}">
@@ -382,8 +408,10 @@
         onselect={(event) => (selected_id = event?.id ?? null)}
         onmove={(event, start, end) => moveEvent(event, start, end)}
         ondrop={handleDrop}
+        oncopy={copyEvents}
         onmore={() => (agendaWeeks += 1)}
         onzoom={zoomTo}
+        onspan={(value) => (span = value)}
       />
     </div>
   </div>

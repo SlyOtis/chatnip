@@ -466,6 +466,7 @@ pub fn app_builder() -> tauri::Builder<tauri::Wry> {
             commands_inboxes::put_sidebar_layout,
             commands_groups::get_groups,
             commands_groups::post_group,
+            commands_groups::post_group_proposal,
             commands_groups::put_group,
             commands_groups::get_read_conversation_ids,
             commands_groups::get_chats,

@@ -178,8 +178,7 @@ export const SETTING_SECTIONS = [
     icon: 'lucide:calendar',
     keywords: ['calendar', 'events', 'ics'],
     settings: [
-      { id: 'export', label: 'settings.calendar.export', keywords: ['ics', 'feed'] },
-      { id: 'proposed', label: 'settings.calendar.proposed', keywords: ['suggested', 'confirm'] }
+      { id: 'export', label: 'settings.calendar.export', keywords: ['ics', 'feed'] }
     ]
   },
   {
