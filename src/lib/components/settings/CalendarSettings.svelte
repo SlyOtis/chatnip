@@ -54,6 +54,9 @@
         <Field data-testid="calendar-setting-hours-to" type="time" size="sm" mono class="w-24" value={hours[1]} onchange={(e) => putHours(hours[0], (e.currentTarget as HTMLInputElement).value)} />
       </span>
     </Row>
+  </Section>
+
+  <Section title={t('calendar.page.export')}>
     <Row id="calendar.export" label={t('settings.calendar.export')} hint={t('settings.calendar.exportHint')}>
       <Button size="sm" icon="lucide:download" busy={exporting} onclick={exportIcs}>{t('calendar.page.export')}</Button>
     </Row>
