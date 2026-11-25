@@ -105,7 +105,8 @@ export const SETTING_SECTIONS = [
       { id: 'splits', label: 'settings.sorting.tabs', keywords: ['split', 'main tabs'] },
       { id: 'tags', label: 'settings.inbox.tags', keywords: ['labels'] },
       { id: 'groups', label: 'settings.inbox.groups', keywords: ['folders', 'queries'] },
-      { id: 'sidebar', label: 'settings.tab.sidebar', keywords: ['rail', 'order', 'sections'] }
+      { id: 'sidebar', label: 'settings.tab.sidebar', keywords: ['rail', 'order', 'sections'] },
+      { id: 'model-organise', label: 'settings.models.feature.organise', keywords: ['model', 'ai', 'organise', 'sidebar', 'groups'] }
     ]
   },
   {

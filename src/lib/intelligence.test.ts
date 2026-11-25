@@ -155,7 +155,7 @@ describe('modelPicker', () => {
 
   it('gives every feature in the Rust registry a settings row next to its other settings, and none on the AI page', () => {
     const ids = [...registry.matchAll(/ModelFeature \{ id: "([a-z]+)"/g)].map((m) => m[1])
-    expect(ids).toEqual(['threads', 'assistant', 'voice'])
+    expect(ids).toEqual(['threads', 'assistant', 'voice', 'organise'])
     const rows = SETTING_SECTIONS.flatMap((s) => s.settings.map((r) => `${s.id}.${r.id}`))
     for (const id of ids) expect([id, rows.filter((r) => r.endsWith(`.model-${id}`)).length]).toEqual([id, 1])
     expect(rows.filter((r) => r.startsWith('ai.model'))).toEqual([])
