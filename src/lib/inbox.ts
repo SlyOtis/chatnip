@@ -76,7 +76,8 @@ export function pipelineMap(
   const held = new Map<string, string>()
   for (const schedule of schedules) if (schedule.status === 'pending' && !held.has(schedule.conversation_id)) held.set(schedule.conversation_id, schedule.action_name ? t('inbox.pipeline.waiting', { action: schedule.action_name }) : t('inbox.pipeline.scheduledSend'))
   for (const run of runs) {
-    const conversation = (run.trigger as { conversation_id?: unknown } | null)?.conversation_id
+    const trigger = run.trigger as { chat?: unknown; payload?: { conversation?: { id?: unknown } | null } | null } | null
+    const conversation = trigger?.payload?.conversation?.id ?? trigger?.chat
     if ((run.status === 'running' || run.status === 'waiting') && typeof conversation === 'string' && !held.has(conversation)) held.set(conversation, t(run.status === 'running' ? 'inbox.pipeline.running' : 'inbox.pipeline.waiting', { action: run.action_name }))
   }
   return held

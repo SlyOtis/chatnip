@@ -2,10 +2,11 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 
-import { dateSegments, dateSublabel, edgeFade, favouriteList, groupItems, inView, itemActivity, itemConversations, itemUnread, messageCount, relativeTime, reorder, rowDate, rowModel, snoozeUntil, tabScrollTarget, type InboxItem } from './inbox'
+import { dateSegments, dateSublabel, edgeFade, favouriteList, groupItems, inView, itemActivity, itemConversations, itemUnread, messageCount, pipelineMap, relativeTime, reorder, rowDate, rowModel, snoozeUntil, tabScrollTarget, type InboxItem } from './inbox'
 import { personSeparateKey } from './layoutSettings'
 import type { Conversation, Person } from './tauri/types'
 import { directConversation } from '../test/fixtures/conversations'
+import { t } from './i18n.svelte'
 
 function conversation(overrides: Partial<Conversation>): Conversation {
   return { ...directConversation, tags: [], threads: [], members: [], ...overrides }
@@ -263,5 +264,35 @@ describe('rowModel', () => {
   it('keeps the chat dialog for a direct message with nobody known', () => {
     const stranger = conversation({ id: 'stranger', type: 'direct_message', person_id: null, members: directConversation.members })
     expect(rowModel({ kind: 'conversation', conversation: stranger }, [], me).image).toEqual({ kind: 'chat', conversationId: 'stranger' })
+  })
+})
+
+describe('pipelineMap', () => {
+  const triggered = (id: string) => ({ trigger: 'n', payload: { conversation: { id } } })
+  const run = (status: string, trigger: unknown) => ({ action_name: 'Reply', status, trigger })
+
+  it('shows a waiting run on the conversation that triggered it', () => {
+    const held = pipelineMap([], [run('waiting', triggered('c1'))])
+    expect(held.get('c1')).toBe(t('inbox.pipeline.waiting', { action: 'Reply' }))
+  })
+
+  it('shows a running run on the conversation that triggered it', () => {
+    const held = pipelineMap([], [run('running', triggered('c1'))])
+    expect(held.get('c1')).toBe(t('inbox.pipeline.running', { action: 'Reply' }))
+  })
+
+  it('shows a run started from the chat on that conversation', () => {
+    const held = pipelineMap([], [run('running', { chat: 'c2', mode: 'read', payload: { conversation: null } })])
+    expect(held.get('c2')).toBe(t('inbox.pipeline.running', { action: 'Reply' }))
+  })
+
+  it('shows nothing for a finished run, a schedule run without a conversation or a missing trigger', () => {
+    const held = pipelineMap([], [run('done', triggered('c1')), run('running', { trigger: 's', payload: { at: 'now' } }), run('waiting', null)])
+    expect(held.size).toBe(0)
+  })
+
+  it('shows the pending schedule when a run holds the same conversation', () => {
+    const held = pipelineMap([{ conversation_id: 'c1', action_name: null, status: 'pending', at: null }], [run('running', triggered('c1'))])
+    expect(held.get('c1')).toBe(t('inbox.pipeline.scheduledSend'))
   })
 })
