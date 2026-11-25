@@ -103,7 +103,7 @@ export function minutes(value: number | null | undefined): string {
 
 export function hourLabel(hour: number | null | undefined): string {
   if (hour === null || hour === undefined) return '—'
-  return `${String(hour).padStart(2, '0')}:00`
+  return formatDate(new Date(2000, 0, 1, hour), { hour: '2-digit', minute: '2-digit' })
 }
 
 export function percent(part: number, whole: number): string {

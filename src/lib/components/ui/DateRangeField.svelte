@@ -186,6 +186,7 @@
   import { t, formatDate, intlLocale } from '$lib/i18n.svelte'
   import { anchored, boxOf } from '$lib/popover'
   import { hideTooltip, showTooltip } from '$lib/tooltip'
+  import { elementSize } from '$lib/window'
   import DateDropdown, { DATE_OPTIONS, formatRange } from './DateDropdown.svelte'
   import IconButton from './IconButton.svelte'
 
@@ -251,13 +252,6 @@
     }
     short = sizer.scrollWidth > meta.getBoundingClientRect().width + 0.5
   }
-
-  $effect(() => {
-    if (!meta) return
-    const observer = new ResizeObserver(measure)
-    observer.observe(meta)
-    return () => observer.disconnect()
-  })
 
   $effect(() => {
     fit
@@ -415,7 +409,7 @@
     onfocusin={showTip}
     onfocusout={hideTooltip}
   >
-    <span bind:this={meta} class="grid min-w-0 flex-[1_1_auto] grid-cols-[minmax(0,max-content)] overflow-hidden">
+    <span bind:this={meta} use:elementSize={measure} class="grid min-w-0 flex-[1_1_auto] grid-cols-[minmax(0,max-content)] overflow-hidden">
       <span bind:this={sizer} aria-hidden="true" class="invisible col-start-1 row-start-1 h-0 overflow-hidden whitespace-nowrap tabular-nums {resting ? '[contain:inline-size]' : ''}">{#each tokens as token, index (index)}<span class={token.field ? 'px-[0.05em]' : 'whitespace-pre'}>{slotText(token, entries[index] ?? '', names, hints, locale)}</span>{/each}</span>
       <span data-testid={testid} data-fit={fit ? '1' : null} data-short={short ? '1' : null} class="col-start-1 row-start-1 min-w-0 truncate tabular-nums {resting ? 'opacity-0 [contain:inline-size]' : ''}">{#each tokens as token, index (index)}{#if shows(token)}{#if token.field}<span
               class="rounded-[0.25rem] px-[0.05em] caret-transparent outline-none focus:bg-accent focus:text-accent-ink {entries[index] ? '' : 'text-ink-3'}"
