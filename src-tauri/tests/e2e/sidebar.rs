@@ -310,6 +310,55 @@ async fn the_group_dialog_cancels_without_saving() {
 }
 
 #[tokio::test]
+async fn a_search_is_saved_as_a_filter_inside_the_group_that_was_open() {
+    let app = App::fresh().await;
+    let projects = group_named(&app, "Projects").await;
+    let projects_id = projects["id"].as_str().unwrap().to_string();
+    app.click(&format!("{} button[title=\"Projects\"]", group(&projects_id))).await;
+    app.wait("Projects to be open", &format!("document.querySelector({}).getAttribute('aria-selected') === 'true'", js_string(&group(&projects_id)))).await;
+    app.click(&tid("inbox-search")).await;
+    app.see(&tid("search-input")).await;
+    assert!(!app.exists(&tid("search-save-filter")).await, "a search with no text offers no filter to save");
+    app.type_into(&tid("search-input"), "invoice").await;
+    app.see(&tid("search-save-filter")).await;
+    app.click(&tid("search-save-filter")).await;
+    app.see(&tid("group-editor")).await;
+    assert_eq!(app.value(&tid("group-editor-name")).await, "invoice");
+    save_group(&app).await;
+    wait_group(&app, "the saved filter under Projects", |all| all.iter().any(|g| g["name"] == "invoice" && g["kind"] == "query" && g["parent_id"].as_str() == Some(projects_id.as_str()))).await;
+    let saved = group_named(&app, "invoice").await;
+    assert_eq!(saved["query"]["text"], json!("invoice"));
+    app.see(&group(saved["id"].as_str().unwrap())).await;
+}
+
+#[tokio::test]
+async fn a_filter_is_edited_from_its_own_menu() {
+    let app = App::fresh().await;
+    let filter = group_named(&app, "Mail with files").await;
+    let id = filter["id"].as_str().unwrap().to_string();
+    app.context_click(&group(&id)).await;
+    app.see(&tid("rail-menu-edit-filter")).await;
+    assert!(!app.exists(&tid("group-editor")).await, "a filter opens its menu before its editor");
+    app.click(&tid("rail-menu-edit-filter")).await;
+    app.see(&tid("group-editor")).await;
+    assert_eq!(app.value(&tid("group-editor-name")).await, "Mail with files");
+    app.click(&tid("group-editor-cancel")).await;
+    app.gone(&tid("group-editor")).await;
+}
+
+#[tokio::test]
+async fn a_filter_is_removed_from_its_own_menu() {
+    let app = App::fresh().await;
+    let filter = group_named(&app, "Newsletters and digests").await;
+    let id = filter["id"].as_str().unwrap().to_string();
+    app.see(&group(&id)).await;
+    app.context_click(&group(&id)).await;
+    app.click(&tid("rail-menu-remove-filter")).await;
+    app.gone(&group(&id)).await;
+    wait_group(&app, "the filter removed", |all| all.iter().all(|g| g["name"] != "Newsletters and digests")).await;
+}
+
+#[tokio::test]
 async fn a_user_inbox_is_renamed_and_gets_an_icon_from_its_menu() {
     let app = App::fresh().await;
     let kunde = inbox_named(&app, "Kunde AS").await;

@@ -122,6 +122,8 @@ export default {
   'app.rail.changeIcon': 'Bytt ikon …',
   'app.rail.rename': 'Gi nytt navn',
   'app.rail.editInbox': 'Rediger innboks …',
+  'app.rail.editFilter': 'Rediger filter …',
+  'app.rail.removeFilter': 'Fjern filter',
   'app.rail.favourite': 'Vis som favoritt i sidefeltet',
   'app.rail.sortOrder': 'Sortering',
   'app.rail.showCount': 'Vis antall',

@@ -8,7 +8,7 @@
   import { navigateMain } from '$lib/dialog'
   import { api, conversationsById, conversationsStore, conversationStore, peopleStore, groupsStore, splitsStore, tagsStore, casesStore, openCasePicker, openNewChat, loadGroups, loadTags } from '$lib/tauri'
   import type { Action, CalendarEvent, CaseFile, ContentItem, Conversation, Group, Inbox, Message, Person, Tag } from '$lib/tauri/types'
-  import { buildTree, flattenTree } from '$lib/tauri/groups'
+  import { buildTree, flattenTree, openGroupEditor } from '$lib/tauri/groups'
   import { myUserIds, personEmail } from '$lib/tauri/people'
   import { chatAvatar, personAvatar } from '$lib/avatar'
   import { activeSplit, inboxView, inboxSheet, markDone, moveToGroup, openGroup, openInbox, openMessage, openTag, toggleUnread, type InboxView } from '$lib/inbox'
@@ -20,7 +20,7 @@
   import { formatDate, t, type MessageKey } from '$lib/i18n.svelte'
   import { renderEmojiText } from '$lib/emoji'
   import { SETTING_SECTIONS, featureShown, settingHref } from '$lib/settings'
-  import { SCOPES, cycleScope, filterAt, filterCompletions, highlightParts, inScope, operatorAt, rank, scopeOf, searchFilters, snippetParts, uniqueTokens, visibleItems, withFilter, withoutFilter, withoutOperator, type GroupKind, type Scope, type SearchFilter, type SnippetPart, type Token } from '$lib/palette'
+  import { SCOPES, cycleScope, filterAt, filterCompletions, highlightParts, inScope, operatorAt, rank, scopeOf, searchFilters, searchGroupQuery, snippetParts, uniqueTokens, visibleItems, withFilter, withoutFilter, withoutOperator, type GroupKind, type Scope, type SearchFilter, type SnippetPart, type Token } from '$lib/palette'
   import { Avatar, Button, Kbd, Segmented, Sheet, TagMark } from '$lib/components/ui'
   import ProviderIcon from '$lib/components/icons/ProviderIcon.svelte'
 
@@ -65,10 +65,11 @@
   interface Props {
     query?: string
     conversation_id?: string | null
+    group_id?: string | null
     onclose: () => void
   }
 
-  let { query = '', conversation_id = null, onclose }: Props = $props()
+  let { query = '', conversation_id = null, group_id = null, onclose }: Props = $props()
 
   let searchQuery = $state('')
   let tokens = $state<Token[]>([])
@@ -474,8 +475,19 @@
     }
   }
 
+  async function saveFilter() {
+    if (!filtering) return
+    const result = await openGroupEditor('conversation', null, group_id, { kind: 'query', query: searchGroupQuery(words, tokens, parsedFilters.filters), name: text })
+    if (result && 'saved' in result) modalsClose()
+  }
+
   function handleKeydown(e: KeyboardEvent) {
     if (drafting) return
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault()
+      saveFilter()
+      return
+    }
     if (e.key === 'Tab') {
       e.preventDefault()
       if ((operator || filterOperator) && (selected?.kind === 'suggestion' || selected?.kind === 'filter')) {
@@ -751,6 +763,9 @@
           <span class="flex items-center gap-1.5"><Kbd keys="↵" /> {t(selected?.kind === 'suggestion' ? 'modals.footer.add' : 'modals.footer.open')}</span>
           {#if selected?.alt}
             <span class="flex items-center gap-1.5"><Kbd keys="⌘ ↵" /> {selected.altLabel}</span>
+          {/if}
+          {#if filtering}
+            <button type="button" data-testid="search-save-filter" class="flex items-center gap-1.5 hover:text-ink" onclick={saveFilter}><Kbd keys="⌘ S" /> {t('modals.footer.saveFilter')}</button>
           {/if}
           <span class="flex items-center gap-1.5"><Kbd keys="Tab" /> {t('modals.scope.label').toLowerCase()}</span>
           <span class="flex items-center gap-1.5"><Kbd keys="Esc" /> {t('modals.footer.close')}</span>

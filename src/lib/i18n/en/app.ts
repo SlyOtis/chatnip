@@ -121,6 +121,8 @@ export default {
   'app.rail.changeIcon': 'Change icon…',
   'app.rail.rename': 'Rename',
   'app.rail.editInbox': 'Edit inbox…',
+  'app.rail.editFilter': 'Edit filter…',
+  'app.rail.removeFilter': 'Remove filter',
   'app.rail.favourite': 'Show in sidebar as favourite',
   'app.rail.sortOrder': 'Sort order',
   'app.rail.showCount': 'Show count',

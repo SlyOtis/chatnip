@@ -422,6 +422,21 @@ async fn a_read_chat_gathers_sources_with_a_view_and_an_attached_action() {
 }
 
 #[tokio::test]
+async fn the_filters_tab_lists_saved_filters_that_the_groups_tab_does_not() {
+    let app = App::fresh().await;
+    let groups = app.engine("get_groups", json!({})).await.unwrap();
+    let filter = groups.as_array().unwrap().iter().find(|g| g["kind"] == json!("query")).and_then(|g| g["id"].as_str()).expect("a seeded query group").to_string();
+    app.click(&tid("inbox-new-chat")).await;
+    app.see(&tid("new-chat")).await;
+    let choice = format!("{}[data-kind=\"group\"][data-id=\"{}\"]", tid("source-choice"), filter);
+    app.click(&format!("{}[data-value=\"query\"]", tid("source-kind"))).await;
+    app.see(&choice).await;
+    app.click(&format!("{}[data-value=\"group\"]", tid("source-kind"))).await;
+    app.wait("the groups tab", &format!("document.querySelector({}).getAttribute('aria-selected') === 'true' && document.querySelector('[data-testid=\"source-choice\"][data-kind=\"group\"]')", js_string(&format!("{}[data-value=\"group\"]", tid("source-kind"))))).await;
+    assert!(!app.exists(&choice).await, "the groups tab lists a filter");
+}
+
+#[tokio::test]
 async fn a_write_chat_merges_picked_chats_and_writes_through_them() {
     let app = App::fresh().await;
     app.click(&tid("inbox-new-chat")).await;

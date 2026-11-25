@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cycleScope, highlightParts, inScope, matchScore, operatorAt, rank, snippetParts, uniqueTokens, visibleItems, withoutOperator } from './palette'
+import { cycleScope, highlightParts, inScope, matchScore, operatorAt, rank, searchFilters, searchGroupQuery, snippetParts, uniqueTokens, visibleItems, withoutOperator } from './palette'
 
 describe('palette operators', () => {
   it('finds the operator being typed at the end of the query', () => {
@@ -72,5 +72,50 @@ describe('palette scopes', () => {
     expect(visibleItems([1, 2, 3, 4, 5, 6], 'people')).toEqual({ shown: [1, 2, 3, 4, 5, 6], hidden: 0 })
     expect(cycleScope('all', -1)).toBe('commands')
     expect(cycleScope('commands', 1)).toBe('all')
+  })
+})
+
+describe('palette saved filter', () => {
+  const tokens = [
+    { kind: 'tag' as const, id: 't1', label: 'Kunde' },
+    { kind: 'person' as const, id: 'p1', label: 'Anna' },
+    { kind: 'person' as const, id: 'p2', label: 'Ola' },
+    { kind: 'chat' as const, id: 'c1', label: 'Release notes' }
+  ]
+
+  it('turns words and tokens into the fields of a group query', () => {
+    const query = searchGroupQuery('  invoice ', tokens, [])
+    expect(query.text).toBe('invoice')
+    expect(query.tag_ids).toEqual(['t1'])
+    expect(query.person_ids).toEqual(['p1', 'p2'])
+    expect(query.conversation_ids).toEqual(['c1'])
+    expect(query.sort).toBe('activity')
+    expect(query.direction).toBe('desc')
+  })
+
+  it('leaves empty words as no text and no tokens as no lists', () => {
+    const query = searchGroupQuery('   ', [], [])
+    expect(query.text).toBeNull()
+    expect(query.tag_ids).toBeUndefined()
+    expect(query.person_ids).toBeUndefined()
+    expect(query.conversation_ids).toBeUndefined()
+  })
+
+  it('maps from, has:file, is:unread, before and after', () => {
+    const { filters } = searchFilters('from:anna has:file is:unread before:2026-03-01 after:2026-01-01')
+    const query = searchGroupQuery('', [], filters)
+    expect(query.sender).toBe('anna')
+    expect(query.has_attachments).toBe(true)
+    expect(query.unread).toBe(true)
+    expect(query.to).toBe('2026-03-01')
+    expect(query.from).toBe('2026-01-01')
+  })
+
+  it('ignores filter keys a group query has no field for and keeps the last repeated key', () => {
+    const { filters } = searchFilters('in:general has:link from:anna from:ola')
+    const query = searchGroupQuery('', [], filters)
+    expect(query.sender).toBe('ola')
+    expect(query.has_attachments).toBeUndefined()
+    expect(query.unread).toBeUndefined()
   })
 })

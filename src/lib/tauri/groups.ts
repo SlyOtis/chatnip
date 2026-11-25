@@ -19,8 +19,8 @@ export interface GroupDialog {
 
 export const groupDialog = writable<GroupDialog | null>(null)
 
-export function openGroupEditor(scope: GroupEditorScope, group_id: string | null, parent_id: string | null): Promise<GroupEditorResult | null> {
-  return openDialog<GroupEditorResult, GroupEditorProps>('group-editor', { scope, group_id, parent_id }, { width: 576, height: 640, label: t(group_id ? 'settings.group.edit' : 'settings.group.new') })
+export function openGroupEditor(scope: GroupEditorScope, group_id: string | null, parent_id: string | null, preset: Pick<GroupEditorProps, 'kind' | 'query' | 'name'> = {}): Promise<GroupEditorResult | null> {
+  return openDialog<GroupEditorResult, GroupEditorProps>('group-editor', { scope, group_id, parent_id, ...preset }, { width: 576, height: 640, label: t(group_id ? 'settings.group.edit' : 'settings.group.new') })
 }
 
 export function openOrganiseDialog(): Promise<OrganiseDialogResult | null> {
@@ -238,6 +238,7 @@ export function serializeQuery(query: GroupQuery): GroupQuery {
   return {
     providers: list(query.providers),
     connection_ids: list(query.connection_ids),
+    conversation_ids: list(query.conversation_ids),
     types: list(query.types),
     tag_ids: list(query.tag_ids),
     person_ids: list(query.person_ids),

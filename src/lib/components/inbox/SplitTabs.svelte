@@ -6,7 +6,7 @@
   import { GROUP_SORTS, groupDialog } from '$lib/tauri/groups'
   import { modalsShow } from '$lib/modals'
   import { IconButton, MenuItem } from '$lib/components/ui'
-  import { activeFolder, activeGroupRecord, groupSort, openGroup, inboxView, sidebarFolder, VIEW_TITLES } from '$lib/inbox'
+  import { activeFolder, activeGroup, activeGroupRecord, groupSort, openGroup, inboxView, sidebarFolder, VIEW_TITLES } from '$lib/inbox'
   import { activeInbox, inboxesStore } from '$lib/inboxes'
   import { sidebarLayout } from '$lib/layoutSettings'
   import { t, type MessageKey } from '$lib/i18n.svelte'
@@ -55,7 +55,7 @@
     {#if $inboxView !== 'deleted'}
       <IconButton testid="inbox-new-chat" icon="lucide:messages-square" label={t('chats.new.title')} onclick={() => openNewChat()} />
     {/if}
-    <IconButton testid="inbox-search" icon="lucide:search" label={t('common.search')} keys="⌘K" onclick={() => modalsShow({ query: '' })} />
+    <IconButton testid="inbox-search" icon="lucide:search" label={t('common.search')} keys="⌘K" onclick={() => modalsShow({ query: '', group_id: $activeGroup ?? undefined })} />
     <div class="relative" bind:this={filterButton}>
       <IconButton testid="inbox-filter" icon="lucide:ellipsis-vertical" label={t('common.more')} active={menu || $unreadOnlyStore} onclick={() => (menu = !menu)} />
       {#if menu}

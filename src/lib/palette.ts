@@ -1,5 +1,7 @@
 import type { MessageKey } from '$lib/i18n.svelte'
 import { featureShown } from '$lib/settings'
+import type { GroupQuery } from '$lib/tauri/types'
+import { emptyQuery, serializeQuery } from '$lib/tauri/groups'
 
 export type Scope = 'all' | 'people' | 'chats' | 'mail' | 'actions' | 'cases' | 'places' | 'content' | 'events' | 'commands'
 
@@ -240,4 +242,21 @@ export function filterCompletions(operator: FilterOperator, names: string[] = []
     }
   })()
   return [...new Set(values)].filter((value) => value.toLowerCase().startsWith(term)).slice(0, 8)
+}
+
+export function searchGroupQuery(words: string, tokens: Token[], filters: SearchFilter[]): GroupQuery {
+  const query: GroupQuery = { ...emptyQuery(), text: words.trim() || null }
+  const idsOf = (kind: Token['kind']) => tokens.filter((token) => token.kind === kind).map((token) => token.id)
+  query.tag_ids = idsOf('tag')
+  query.person_ids = idsOf('person')
+  query.conversation_ids = idsOf('chat')
+  for (const filter of filters) {
+    const value = filter.value.toLowerCase()
+    if (filter.key === 'from') query.sender = filter.value
+    else if (filter.key === 'has' && value === 'file') query.has_attachments = true
+    else if (filter.key === 'is' && value === 'unread') query.unread = true
+    else if (filter.key === 'before') query.to = filter.value
+    else if (filter.key === 'after') query.from = filter.value
+  }
+  return serializeQuery(query)
 }

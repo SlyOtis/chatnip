@@ -98,6 +98,7 @@ export default {
   'modals.footer.open': 'åpne',
   'modals.footer.scope': 'omfang',
   'modals.footer.close': 'lukk',
+  'modals.footer.saveFilter': 'Lagre som filter',
   'modals.channels.title': 'Bla gjennom kanaler',
   'modals.channels.search': 'Søk i kanaler',
   'modals.channels.source': 'Kilde',

@@ -97,6 +97,7 @@ export default {
   'modals.footer.open': 'open',
   'modals.footer.scope': 'scope',
   'modals.footer.close': 'close',
+  'modals.footer.saveFilter': 'Save as filter',
   'modals.channels.title': 'Browse channels',
   'modals.channels.search': 'Search channels',
   'modals.channels.source': 'Source',
