@@ -82,7 +82,12 @@
   })
 
   function pick(next: string | null) {
-    onresult?.({ value: next })
+    if (onresult) {
+      onresult({ value: next })
+      return
+    }
+    onpick?.(next)
+    onclose?.()
   }
 
   function columns(): number {
