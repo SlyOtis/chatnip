@@ -488,8 +488,16 @@ async fn the_search_button_opens_the_palette_and_arrows_with_enter_open_the_sele
     let name = plain_chat_name(&app).await;
     app.click(&tid("inbox-search")).await;
     app.see(&tid("search-input")).await;
+    let top = "return document.querySelector('[data-testid=\"search-input\"]').getBoundingClientRect().top";
+    app.see("[data-sheet-head] [data-testid=\"search-input\"]").await;
+    app.see("[data-sheet-head] [data-testid=\"search-scope\"]").await;
+    let before = app.js(top).await.as_f64().unwrap();
     app.type_into(&tid("search-input"), &name).await;
     wait_hit(&app, "conversation", &name).await;
+    app.js("const c = document.querySelector('[data-sheet-content]'); c.scrollTop = c.scrollHeight; return true").await;
+    let after = app.js(top).await.as_f64().unwrap();
+    assert!((before - after).abs() < 0.5, "the search input moved from {} to {} when the list scrolled", before, after);
+    assert!(app.check("(() => { const d = document.querySelector('[data-sheet]'); const r = d.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight })()").await, "the search dialog overflows the screen");
     let selected = "[...document.querySelectorAll('[data-testid=\"search-result\"]')].findIndex((r) => r.dataset.selected === 'true')";
     let wanted = app.js("return [...document.querySelectorAll('[data-testid=\"search-result\"]')].findIndex((r) => r.dataset.kind === 'conversation')").await.as_i64().unwrap();
     for _ in 0..wanted {
