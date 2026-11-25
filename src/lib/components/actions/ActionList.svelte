@@ -120,7 +120,7 @@
         <span class="overflow-hidden text-ellipsis whitespace-nowrap font-medium" title={group.description}>{name}</span>
         <span class="flex items-center">
           {#if !group.builtin}
-            <button type="button" data-control data-testid="action-group-more" class="hidden size-6 items-center justify-center rounded-[0.375rem] text-ink-3 hover:text-ink group-hover/row:flex group-focus-within/row:flex" aria-label={t('app.rail.moreFor', { name })} onclick={() => ongroup(group)}><Icon icon="lucide:ellipsis" class="text-[14px]" /></button>
+            <button type="button" data-control data-testid="action-group-more" class="hidden size-6 items-center justify-center rounded-[0.375rem] text-ink-3 hover:text-ink group-hover/row:flex group-focus-within/row:flex" aria-label={t('app.rail.moreFor', { name })} onclick={() => ongroup(group)}><Icon icon="lucide:ellipsis-vertical" class="text-[14px]" /></button>
           {/if}
           <button type="button" data-control data-testid="action-group-toggle" class="flex size-6 items-center justify-center text-ink-3 hover:text-ink" aria-label={open ? t('actions.list.collapse', { name }) : t('actions.list.expand', { name })} onclick={() => toggle(group.id)}>
             <Icon icon={open ? 'lucide:chevron-down' : 'lucide:chevron-right'} class="text-[14px]" />

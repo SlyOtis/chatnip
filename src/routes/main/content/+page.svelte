@@ -490,7 +490,7 @@
                 <span class="ml-auto flex items-center opacity-0 group-hover/head:opacity-100 focus-within:opacity-100">
                   <IconButton testid="content-section-up" icon="lucide:arrow-up" label={t('content.group.up')} size="sm" onclick={() => moveGroup(group, -1)} />
                   <IconButton testid="content-section-down" icon="lucide:arrow-down" label={t('content.group.down')} size="sm" onclick={() => moveGroup(group, 1)} />
-                  <IconButton testid="content-section-more" icon="lucide:ellipsis" label={t('app.rail.moreFor', { name: group.name })} size="sm" onclick={() => editGroup(group, group.parent_id)} />
+                  <IconButton testid="content-section-more" icon="lucide:ellipsis-vertical" label={t('app.rail.moreFor', { name: group.name })} size="sm" onclick={() => editGroup(group, group.parent_id)} />
                 </span>
               {/if}
             </header>

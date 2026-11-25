@@ -55,7 +55,7 @@
     <IconButton testid="inbox-new-chat" icon="lucide:messages-square" label={t('chats.new.title')} onclick={() => openNewChat()} />
     <IconButton testid="inbox-search" icon="lucide:search" label={t('common.search')} keys="⌘K" onclick={() => modalsShow({ query: '' })} />
     <div class="relative" bind:this={filterButton}>
-      <IconButton testid="inbox-filter" icon="lucide:ellipsis" label={t('common.more')} active={menu || $unreadOnlyStore} onclick={() => (menu = !menu)} />
+      <IconButton testid="inbox-filter" icon="lucide:ellipsis-vertical" label={t('common.more')} active={menu || $unreadOnlyStore} onclick={() => (menu = !menu)} />
       {#if menu}
         <div class="menu w-60" use:anchored={{ at: () => boxOf(filterButton), onclose: () => (menu = false) }} data-testid="inbox-filter-menu" role="menu">
           <MenuItem testid="inbox-filter-unread" icon="lucide:mail-open" checked={$unreadOnlyStore} onclick={() => { unreadOnlyStore.update((v) => !v); menu = false }}>{t('inbox.unreadOnly')}</MenuItem>
