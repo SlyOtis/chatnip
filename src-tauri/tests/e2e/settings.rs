@@ -241,7 +241,7 @@ async fn every_registry_text_field_round_trips_after_reload() {
             wanted.push((section.clone(), key, next, secret));
         }
     }
-    for expected in ["mail.send_delay_seconds", "mail.send_notice", "voice.model_url", "intelligence.timeout_seconds", "window.card", "sync.interval_seconds", "mock.reply_seconds", "assistant.model", "ollama.host", "receipts.threshold", "actions.max_sends_per_hour", "microsoft.client_id"] {
+    for expected in ["mail.send_delay_seconds", "mail.send_notice", "intelligence.timeout_seconds", "window.card", "sync.interval_seconds", "mock.reply_seconds", "assistant.model", "ollama.host", "receipts.threshold", "actions.max_sends_per_hour", "microsoft.client_id"] {
         assert!(wanted.iter().any(|(_, k, _, _)| k == expected), "{} has no field on the settings pages", expected);
     }
     for (_, key, value, secret) in &wanted {
@@ -501,6 +501,21 @@ async fn the_voice_section_shows_switched_off_then_needs_setup_without_downloadi
     app.see(&state).await;
     toggle(&app, "voice.enabled").await;
     settled(&app, "voice.enabled", "false").await;
+}
+
+#[tokio::test]
+async fn the_voice_section_groups_its_rows_in_three_sections_without_the_address_rows() {
+    let app = App::fresh().await;
+    visit(&app, "voice").await;
+    let script = "const ids = ['voice.enabled', 'voice.language', 'voice.hotkey', 'voice.models', 'voice.cleanup', 'voice.model-voice', 'voice.correction-delay']; const sections = [...document.querySelectorAll('section')].filter((s) => ids.some((id) => s.contains(document.getElementById(id)))); return { groups: sections.map((s) => ids.filter((id) => s.contains(document.getElementById(id)))), missing: ids.filter((id) => !document.getElementById(id)), nested: sections.some((s) => sections.some((o) => o !== s && s.contains(o))) }";
+    let found = app.js(script).await;
+    assert_eq!(found["missing"], json!([]), "voice rows missing");
+    assert_eq!(found["nested"], json!(false));
+    assert_eq!(found["groups"], json!([["voice.enabled", "voice.language", "voice.hotkey"], ["voice.models"], ["voice.cleanup", "voice.model-voice", "voice.correction-delay"]]));
+    assert!(!app.exists(&row("voice.model-url")).await);
+    assert!(!app.exists(&row("voice.vad-url")).await);
+    let registry = app.engine("get_setting_registry", json!({})).await.unwrap();
+    assert!(registry["defaults"]["voice.model_url"].is_string() && registry["defaults"]["voice.vad_url"].is_string(), "the address settings left the registry");
 }
 
 #[tokio::test]

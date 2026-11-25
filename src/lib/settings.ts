@@ -137,9 +137,7 @@ export const SETTING_SECTIONS = [
       { id: 'cleanup', label: 'settings.voice.cleanup', keywords: ['correct', 'punctuation', 'claude', 'ollama'] },
       { id: 'model-voice', label: 'settings.models.feature.voice', keywords: ['model', 'ai', 'cleanup', 'dictation', 'claude', 'ollama'] },
       { id: 'hotkey', label: 'settings.voice.hotkey', keywords: ['shortcut', 'keys'] },
-      { id: 'correction-delay', label: 'settings.voice.correctionDelay', keywords: ['debounce', 'pause', 'correct'] },
-      { id: 'model-url', label: 'settings.voice.modelUrl', keywords: ['download', 'whisper', 'url'] },
-      { id: 'vad-url', label: 'settings.voice.vadUrl', keywords: ['download', 'silero', 'url'] }
+      { id: 'correction-delay', label: 'settings.voice.correctionDelay', keywords: ['debounce', 'pause', 'correct'] }
     ]
   },
   {

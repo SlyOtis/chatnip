@@ -11,9 +11,7 @@
   import type { SpeechModelsProps, SpeechModelsResult } from './SpeechModels.svelte'
 
   const fields: SettingField[] = [
-    { key: 'voice.debounce_ms', anchor: 'voice.correction-delay', label: 'settings.voice.correctionDelay', hint: 'settings.voice.correctionDelayHint' },
-    { key: 'voice.model_url', anchor: 'voice.model-url', label: 'settings.voice.modelUrl', hint: 'settings.voice.modelUrlHint', wide: true },
-    { key: 'voice.vad_url', anchor: 'voice.vad-url', label: 'settings.voice.vadUrl', hint: 'settings.voice.vadUrlHint', wide: true }
+    { key: 'voice.debounce_ms', anchor: 'voice.correction-delay', label: 'settings.voice.correctionDelay', hint: 'settings.voice.correctionDelayHint' }
   ]
 
   let busy = $state(false)
@@ -63,6 +61,21 @@
   <Row id="voice.enabled" label={t('settings.voice.enabled')} hint={t('settings.voice.enabledHint')}>
     <Switch label={t('settings.voice.enabled')} checked={settings?.enabled ?? false} disabled={busy || !setup} onchange={(on) => run(() => voice.put('voice.enabled', on ? 'true' : 'false'))} />
   </Row>
+  <Row id="voice.language" label={t('settings.voice.language')} hint={t('settings.voice.languageHint')}>
+    <Segmented label={t('settings.voice.language')} size="sm" value={settings?.language ?? 'auto'} options={languages} onchange={(value) => run(() => voice.put('voice.language', value))} />
+  </Row>
+  <Row id="voice.hotkey" label={t('settings.voice.hotkey')} hint={t('settings.voice.hotkeyHint')}>
+    <Segmented label={t('settings.voice.hotkey')} size="sm" value={settings?.hotkey ?? HOTKEYS[0]} options={hotkeys} onchange={(value) => run(() => voice.put('voice.hotkey', value))} />
+  </Row>
+  {#if setup?.microphone === 'denied' || setup?.microphone === 'restricted' || voice.snapshot.reason === 'microphone'}
+    <p class="py-2 text-[13px] text-error-600">{t('settings.voice.microphoneDenied')}</p>
+  {/if}
+  {#if failure}
+    <p class="py-2 text-[13px] text-error-600">{failure}</p>
+  {/if}
+</Section>
+
+<Section title={t('settings.voice.models')}>
   <Row id="voice.models" label={t('settings.voice.models')} hint={t('settings.voice.modelsHint')}>
     {#if downloads.length}
       <div class="flex min-w-0 flex-col gap-1">
@@ -84,23 +97,14 @@
       <Button size="sm" testid="voice-choose" icon="lucide:list" disabled={busy} onclick={chooseModels}>{t('settings.voice.choose')}</Button>
     {/if}
   </Row>
-  <Row id="voice.language" label={t('settings.voice.language')} hint={t('settings.voice.languageHint')}>
-    <Segmented label={t('settings.voice.language')} size="sm" value={settings?.language ?? 'auto'} options={languages} onchange={(value) => run(() => voice.put('voice.language', value))} />
-  </Row>
+</Section>
+
+<Section title={t('settings.voice.cleanup')}>
   <Row id="voice.cleanup" label={t('settings.voice.cleanup')} hint={setup && !setup.cleanup_available ? t('settings.voice.cleanupMissing') : t('settings.voice.cleanupHint')}>
     <Segmented label={t('settings.voice.cleanup')} size="sm" value={settings?.cleanup ?? 'live'} options={cleanups} onchange={(value) => run(() => voice.put('voice.cleanup', value))} />
   </Row>
   <Row id="voice.model-voice" label={t('settings.models.feature.voice')} hint={t('settings.models.feature.voiceHint')}>
     <ModelChoice label={t('settings.models.feature.voice')} testid="voice" feature="voice" />
   </Row>
-  <Row id="voice.hotkey" label={t('settings.voice.hotkey')} hint={t('settings.voice.hotkeyHint')}>
-    <Segmented label={t('settings.voice.hotkey')} size="sm" value={settings?.hotkey ?? HOTKEYS[0]} options={hotkeys} onchange={(value) => run(() => voice.put('voice.hotkey', value))} />
-  </Row>
   <SettingFields {fields} onsaved={() => voice.load().catch((error) => (failure = String(error)))} />
-  {#if setup?.microphone === 'denied' || setup?.microphone === 'restricted' || voice.snapshot.reason === 'microphone'}
-    <p class="py-2 text-[13px] text-error-600">{t('settings.voice.microphoneDenied')}</p>
-  {/if}
-  {#if failure}
-    <p class="py-2 text-[13px] text-error-600">{failure}</p>
-  {/if}
 </Section>
