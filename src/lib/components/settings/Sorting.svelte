@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from '@iconify/svelte'
-  import { api, loadTags, splitsStore, tagsStore, groupsStore, TAG_COLOURS } from '$lib/tauri'
+  import { api, loadTags, tagsStore, groupsStore, TAG_COLOURS } from '$lib/tauri'
   import type { Tag, TagKind } from '$lib/tauri/types'
   import { Button, ColourSwatch, Field, IconButton, IconPicker, Row, Section, Switch, TagMark } from '$lib/components/ui'
   import { onMount } from 'svelte'
@@ -13,7 +13,6 @@
 
   let { part }: Props = $props()
 
-  let newSplit = $state('')
   let newTag = $state('')
   let failure = $state<string | null>(null)
   let sorting = $state(false)
@@ -21,8 +20,8 @@
   let dragging = $state<number | null>(null)
   let dropAt = $state<number | null>(null)
   let actionsOn = $state(true)
-  let drafts = $state<Record<TagKind, { icon: string | null; color: string }>>({ split: { icon: null, color: TAG_COLOURS[0] }, tag: { icon: null, color: TAG_COLOURS[0] } })
-  let picking = $state<{ tag: Tag } | { kind: TagKind } | null>(null)
+  let drafts = $state<Record<'tag', { icon: string | null; color: string }>>({ tag: { icon: null, color: TAG_COLOURS[0] } })
+  let picking = $state<{ tag: Tag } | { kind: 'tag' } | null>(null)
 
   onMount(() => {
     if (part === 'actions') api.getAppSettings().then((all) => (actionsOn = all['actions.enabled'] !== 'false')).catch((error) => (failure = String(error)))
@@ -49,18 +48,17 @@
     }
   }
 
-  async function add(kind: TagKind) {
-    const name = (kind === 'split' ? newSplit : newTag).trim()
+  async function add(kind: 'tag') {
+    const name = newTag.trim()
     if (!name) return
-    const position = (kind === 'split' ? $splitsStore : $tagsStore).length
+    const position = $tagsStore.length
     const draft = drafts[kind]
     await run(async () => {
       const made = await api.postTag({ name, kind, position, color: draft.color })
       if (draft.icon) await api.putTag({ tag_id: made.id, icon: draft.icon })
     })
     drafts[kind] = { icon: null, color: TAG_COLOURS[0] }
-    if (kind === 'split') newSplit = ''
-    else newTag = ''
+    newTag = ''
   }
 
   async function rename(label: Tag, name: string) {
@@ -117,10 +115,6 @@
   const tagGroupCount = $derived((label: Tag) => $groupsStore.filter((g) => g.tag_id === label.id).length)
 </script>
 
-{#snippet splitMark()}
-  <TagMark tag={{ name: newSplit, color: drafts.split.color, icon: drafts.split.icon }} />
-{/snippet}
-
 {#snippet tagMark()}
   <TagMark tag={{ name: newTag, color: drafts.tag.color, icon: drafts.tag.icon }} />
 {/snippet}
@@ -156,7 +150,7 @@
     </span>
     <div class="flex min-w-0 items-baseline gap-2">
       <input class="w-40 shrink-0 bg-transparent text-[14px] font-medium text-ink outline-none placeholder:text-ink-3" value={label.name} onchange={(e) => rename(label, e.currentTarget.value)} aria-label={t('common.name')} />
-      <input class="min-w-0 flex-1 truncate bg-transparent text-[13px] text-ink-3 outline-none placeholder:text-ink-3 focus:text-ink-2" value={label.description} placeholder={kind === 'split' ? t('settings.sorting.splitPlaceholder') : t('settings.sorting.tagPlaceholder')} onchange={(e) => describe(label, e.currentTarget.value)} aria-label={t('settings.sorting.description')} />
+      <input class="min-w-0 flex-1 truncate bg-transparent text-[13px] text-ink-3 outline-none placeholder:text-ink-3 focus:text-ink-2" value={label.description} placeholder={t('settings.sorting.tagPlaceholder')} onchange={(e) => describe(label, e.currentTarget.value)} aria-label={t('settings.sorting.description')} />
       {#if kind === 'tag' && tagGroupCount(label) > 0}
         <span class="shrink-0 font-mono text-[11px] text-ink-3">{t('settings.sorting.group')}</span>
       {/if}
@@ -180,28 +174,6 @@
   {/if}
 
   {#if part === 'organise'}
-  <Section id="organise.splits" title={t('settings.sorting.tabs')} description={t('settings.sorting.tabsDescription')} total={$splitsStore.length}>
-    {#snippet children(shown)}
-      <ul role="list" aria-label={t('settings.sorting.splits')}>
-        {#each $splitsStore.slice(0, shown) as split, index (split.id)}
-          {@render tagRow(split, index, $splitsStore, 'split')}
-        {/each}
-      </ul>
-    {/snippet}
-    {#snippet footer()}
-      <form
-        class="flex h-10 items-center gap-2 pl-7"
-        onsubmit={(e) => {
-          e.preventDefault()
-          add('split')
-        }}
-      >
-        <span class="flex w-full max-w-xs items-center gap-1"><Field size="sm" placeholder={t('settings.sorting.newSplit')} bind:value={newSplit} glyph={splitMark} onicon={() => (picking = { kind: 'split' })} /><ColourSwatch size="sm" value={drafts.split.color} onpick={(next) => next && (drafts.split.color = next)} /></span>
-        <Button type="submit" size="sm" variant="secondary" disabled={!newSplit.trim()}>{t('common.add')}</Button>
-      </form>
-    {/snippet}
-  </Section>
-
   <Section id="organise.tags" title={t('settings.inbox.tags')} description={t('settings.sorting.tagsDescription')} total={$tagsStore.length}>
     {#snippet children(shown)}
       <ul role="list" aria-label={t('settings.inbox.tags')}>
