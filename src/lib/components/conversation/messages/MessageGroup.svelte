@@ -26,6 +26,7 @@
   import { canForward, editRequest, forwardSet, highlighted, loadedOriginal, openForward, pointed, quotedReply, replyBody, replyMode, replyTo, selection, toggleSelected } from '$lib/reply.svelte'
   import ProviderIcon from '$lib/components/icons/ProviderIcon.svelte'
   import { openThread } from '$lib/tauri/threads'
+  import { profileStore } from '$lib/tauri/profile'
   import { formatTime } from '$lib/dates'
   import { messageKind, plainText, inviteOf, linksOf, presented, type MessageKind } from '$lib/messageKind'
   import { renderEmojiText } from '$lib/emoji'
@@ -432,7 +433,7 @@
   <article class="group -mx-4 grid gap-1 px-4 py-2 {lit ? 'bg-paper-2' : ''}" data-lit={lit || undefined} class:enter-rise={entry === 'enter-rise'} class:enter-fade={entry === 'enter-fade'} class:enter-slide={entry === 'enter-slide'} onmouseenter={() => first && focusFold(first.id)}>
     {#each messages as message (message.id)}
       {@const context = { conversationPresentation: $conversationStore.data?.presentation }}
-      <TemplateFrame source={templateSource} props={templateProps(message, presented(message, context), inviteOf(message, context), document.documentElement.classList.contains('dark') ? 'night' : 'day')} onerror={templateFailed} />
+      <TemplateFrame source={templateSource} props={templateProps(message, presented(message, context), inviteOf(message, context), document.documentElement.classList.contains('dark') ? 'night' : 'day', $profileStore?.data?.settings?.time_format === '12h' ? '12h' : '24h')} onerror={templateFailed} />
     {/each}
   </article>
 {:else if kind === 'system'}

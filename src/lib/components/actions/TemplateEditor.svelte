@@ -4,6 +4,7 @@
   import Icon from '@iconify/svelte'
   import { Button, IconButton, PageHeader, PaneGrid, Segmented, Select } from '$lib/components/ui'
   import { api, conversationsStore, conversationsById } from '$lib/tauri'
+  import { profileStore } from '$lib/tauri/profile'
   import type { ActionDiagnostic, ActionRun, Message } from '$lib/tauri/types'
   import { presented, presentedKind, messageKind, inviteOf } from '$lib/messageKind'
   import { LOG_STEP, requirementBadge, requirementsFor, statusLabel, type NodeRequirement } from '$lib/actions'
@@ -32,6 +33,7 @@
 
   let mode = $state<Mode>('both')
   let theme = $state<'day' | 'night'>('day')
+  const timeFormat = $derived($profileStore?.data?.settings?.time_format === '12h' ? '12h' : '24h')
   let picked = $state('')
   let diagnostics = $state<ActionDiagnostic[]>([])
   let runtimeError = $state<string | null>(null)
@@ -67,9 +69,9 @@
   const pickable = $derived([{ value: '', label: t('actions.template.sample') }, ...messages.map((m) => ({ value: m.id, label: `${m.sender_name ?? m.sender_email ?? t('actions.template.someone')}: ${(m.subject || m.content || '').replace(/<[^>]+>/g, ' ').slice(0, 60)}` }))])
   const preview = $derived.by<TemplateProps>(() => {
     const message = messages.find((m) => m.id === picked)
-    if (!message) return { ...SAMPLE_PROPS[kind], theme }
+    if (!message) return { ...SAMPLE_PROPS[kind], theme, time_format: timeFormat }
     const presentation = { ...presented(message), kind }
-    return templateProps(message, presentation, inviteOf(message), theme)
+    return templateProps(message, presentation, inviteOf(message), theme, timeFormat)
   })
 
   function edit(next: string) {

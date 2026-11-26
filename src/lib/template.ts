@@ -31,6 +31,7 @@ export interface TemplateProps {
   presentation: Presentation
   invite: Invite | null
   theme: 'day' | 'night'
+  time_format: '24h' | '12h'
 }
 
 export const THEME_TOKENS = ['--paper', '--paper-2', '--paper-3', '--ink', '--ink-2', '--ink-3', '--line', '--line-strong', '--accent', '--accent-ink', '--accent-soft', '--signal', '--font-sans', '--font-mono']
@@ -122,7 +123,7 @@ parent.postMessage({ type: 'ready' }, '*');
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><script type="importmap">${JSON.stringify({ imports })}</script><style>:root{${vars}}html,body{margin:0;padding:0;background:transparent;color:var(--ink);font:14px/1.5 var(--font-sans);overflow:hidden}</style></head><body><div id="root"></div><script type="module">${boot}</script></body></html>`
 }
 
-export function templateProps(message: Message, presentation: Presentation, invite: Invite | null, theme: 'day' | 'night'): TemplateProps {
+export function templateProps(message: Message, presentation: Presentation, invite: Invite | null, theme: 'day' | 'night', time_format: '24h' | '12h'): TemplateProps {
   const html = isHtml(message.content_type) ? message.content : null
   const cids = Object.fromEntries((message.attachments ?? []).filter((a) => a.content_id && a.url).map((a) => [a.content_id as string, a.url as string]))
   const mail = html ? prepareMail(renderEmojiHtml(html, message.provider_id), { cids, remote: false }).html : null
@@ -132,7 +133,8 @@ export function templateProps(message: Message, presentation: Presentation, invi
       message: { id: message.id, type: message.type, subject: message.subject ?? null, text, html, mail, sender: message.sender_name ?? message.sender_email ?? '', sender_email: message.sender_email ?? null, at: message.timestamp },
       presentation,
       invite,
-      theme
+      theme,
+      time_format
     })
   )
 }
@@ -182,10 +184,10 @@ const STYLE = `
 
 export const DEFAULT_TEMPLATES: Record<TemplateKind, string> = {
   invite: `<script>
-  let { message, invite } = $props()
+  let { message, invite, time_format } = $props()
   const start = invite?.starts_at ? new Date(invite.starts_at) : null
   const end = invite?.ends_at ? new Date(invite.ends_at) : null
-  const time = (d) => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+  const time = (d) => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: time_format === '12h' ? 'h12' : 'h23' })
   const when = start && !isNaN(start) ? start.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) + ' · ' + time(start) + (end && !isNaN(end) ? '–' + time(end) : '') : ''
 </script>
 
@@ -296,7 +298,8 @@ export const SAMPLE_PROPS: Record<TemplateKind, TemplateProps> = Object.fromEntr
       message: { id: 'sample', type: kind === 'mail' || kind === 'invite' || kind === 'digest' ? 'email' : 'chat', subject: kind === 'invite' ? 'Sprintdemo' : 'Avtale om plattformdrift 2027', text: 'Vi tar demo av sprint 31 på fredag. Ta med det dere har, også det som ikke er ferdig.', html: null, mail: kind === 'mail' ? '<p>Vi tar demo av sprint 31 på fredag.</p><p>Ta med det dere har, også det som ikke er ferdig.</p>' : null, sender: 'Lea Lindqvist', sender_email: 'lea@client.example', at: '2026-10-11T19:00:00Z' },
       presentation: { kind, badge: kind === 'notification' ? 'Service' : undefined },
       invite: kind === 'invite' ? { title: 'Sprintdemo', starts_at: '2026-10-16T12:00:00Z', ends_at: '2026-10-16T13:00:00Z', location: 'Microsoft Teams-møte', organizer: 'Lea Lindqvist', join_url: 'https://teams.microsoft.com/l/meetup-join/sample' } : null,
-      theme: 'day'
+      theme: 'day',
+      time_format: '24h'
     }
   ])
 ) as Record<TemplateKind, TemplateProps>
