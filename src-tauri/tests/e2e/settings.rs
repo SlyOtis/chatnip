@@ -722,21 +722,15 @@ async fn mock_connection_error_states_surface_in_connections() {
 }
 
 #[tokio::test]
-async fn long_lists_show_ten_and_expand_to_all() {
+async fn every_tag_shows_as_a_chip_in_the_tags_section() {
     let app = App::fresh().await;
     for index in 0..12 {
         app.engine("post_tag", json!({ "input": { "name": format!("E2E tag {:02}", index), "kind": "tag", "color": "#1f9d55" } })).await.unwrap();
     }
     visit(&app, "organise").await;
-    let tags = format!("{} ul > li", row("organise.tags"));
-    app.wait("ten tags to show", &format!("document.querySelectorAll({}).length === 10", js_string(&tags))).await;
-    let more = format!("{} {}", row("organise.tags"), tid("section-more"));
+    let chips = format!("{} {}", row("organise.tags"), tid("tag-input-chip"));
     let total = app.engine("get_tags", json!({})).await.unwrap().as_array().map(|all| all.iter().filter(|t| t["kind"] == "tag").count()).unwrap_or(0);
-    assert!(app.text(&more).await.contains(&total.to_string()), "the toggle does not count all {} tags", total);
-    app.click(&more).await;
-    app.wait("every tag to show", &format!("document.querySelectorAll({}).length === {}", js_string(&tags), total)).await;
-    app.click(&more).await;
-    app.wait("the tags to fold back to ten", &format!("document.querySelectorAll({}).length === 10", js_string(&tags))).await;
+    app.wait("every tag to show as a chip", &format!("document.querySelectorAll({}).length === {}", js_string(&chips), total)).await;
 }
 
 #[tokio::test]

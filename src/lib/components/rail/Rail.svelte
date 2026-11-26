@@ -9,6 +9,7 @@
   import { Field, IconPicker, MenuItem, TagMark } from '$lib/components/ui'
   import { openDialog } from '$lib/dialog'
   import type { InboxEditorProps, InboxEditorResult } from '$lib/components/settings/InboxEditor.svelte'
+  import type { TagEditorResult } from '$lib/components/ui/TagEditor.svelte'
   import { activeFolder, activeGroup, activeTag, inboxView, loadPipeline, moveToGroup, openFolder, openGroup, openInbox, openTag, reorder, toggleTag, viewCounts, type InboxView } from '$lib/inbox'
   import { buildTree, flattenTree, groupDialog, groupUnread, openGroupEditor, type GroupDialog } from '$lib/tauri/groups'
   import { activeCases, caseSignal } from '$lib/tauri/cases'
@@ -107,7 +108,7 @@
 
   async function editTag(tag: Tag | null) {
     menu = null
-    const saved = await openDialog<{ tag: Tag }>('tag-editor', { tag_id: tag?.id ?? null }, { width: 416, height: 180, label: t(tag ? 'app.tagEditor.edit' : 'app.tagEditor.new') })
+    const saved = await openDialog<TagEditorResult>('tag-editor', { tag_id: tag?.id ?? null }, { width: 416, height: tag ? 227 : 170, label: t(tag ? 'app.tagEditor.edit' : 'app.tagEditor.new') })
     if (saved) await loadTags()
   }
   let dragging = $state<{ list: 'tags'; index: number } | null>(null)

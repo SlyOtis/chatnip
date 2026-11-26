@@ -45,8 +45,21 @@ describe('TagEditor', () => {
 
     await fireEvent.click(screen.getByRole('button', { name: new RegExp(t('common.save')) }))
     await waitFor(() => expect(onresult).toHaveBeenCalledWith({ tag: { ...tag, icon: null } }))
-    expect(invoke).toHaveBeenCalledWith('put_tag', { input: { tag_id: 't1', name: 'Client', color: '#1f9d55', icon: '' } })
+    expect(invoke).toHaveBeenCalledWith('put_tag', { input: { tag_id: 't1', name: 'Client', color: '#1f9d55', icon: '', description: '' } })
     expect(onclose).not.toHaveBeenCalled()
+  })
+
+  it('saves the trimmed description with the tag', async () => {
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === 'put_tag') return Promise.resolve(tag)
+      if (cmd === 'get_tags') return Promise.resolve([tag])
+      return Promise.reject(new Error(cmd))
+    })
+    tagRecordsStore.set([tag])
+    render(TagEditor, { tag_id: 't1', onclose: vi.fn(), onresult: vi.fn() })
+    await fireEvent.input(screen.getByRole('textbox', { name: t('settings.sorting.description') }), { target: { value: '  Paying clients ' } })
+    await fireEvent.click(screen.getByRole('button', { name: new RegExp(t('common.save')) }))
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('put_tag', { input: { tag_id: 't1', name: 'Client', color: '#1f9d55', icon: 'lucide:star', description: 'Paying clients' } }))
   })
 
   it('creates a tag with the chosen colour', async () => {

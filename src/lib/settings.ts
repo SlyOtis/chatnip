@@ -100,7 +100,6 @@ export const SETTING_SECTIONS = [
     icon: 'lucide:folder-tree',
     keywords: ['organise', 'organize', 'sorting', 'inboxes'],
     settings: [
-      { id: 'splits', label: 'settings.sorting.tabs', keywords: ['split', 'main tabs'] },
       { id: 'tags', label: 'settings.inbox.tags', keywords: ['labels'] },
       { id: 'groups', label: 'settings.inbox.groups', keywords: ['folders', 'queries'] },
       { id: 'sidebar', label: 'settings.tab.sidebar', keywords: ['rail', 'order', 'sections'] },
