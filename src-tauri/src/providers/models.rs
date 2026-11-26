@@ -1135,7 +1135,6 @@ pub async fn generate_summary_from_db_messages(
 pub(crate) async fn put_changes(pool: &Pool<Sqlite>, provider_id: &str, changes: &[crate::providers::traits::RemoteChange]) -> Result<Vec<String>, String> {
     let now = Utc::now().to_rfc3339();
     let mut touched: Vec<String> = Vec::new();
-    let mut labelled: Vec<String> = Vec::new();
     let profile_id: Option<String> = sqlx::query_scalar("SELECT profile_id FROM provider WHERE id = ?1")
         .bind(provider_id)
         .fetch_optional(pool)
@@ -1156,6 +1155,12 @@ pub(crate) async fn put_changes(pool: &Pool<Sqlite>, provider_id: &str, changes:
             sqlx::query("UPDATE message SET is_read = ?1, updated_at = ?2 WHERE id = ?3").bind(read).bind(&now).bind(&id).execute(pool).await.map_err(|e| format!("Failed to store the read state: {}", e))?;
         }
         if let Some(labels) = &change.labels {
+            let stored: Option<String> = sqlx::query_scalar("SELECT json_extract(CASE WHEN json_valid(metadata) THEN metadata ELSE '{}' END, '$.labels') FROM message WHERE id = ?1")
+                .bind(&id)
+                .fetch_one(pool)
+                .await
+                .map_err(|e| format!("Failed to read the labels: {}", e))?;
+            let before: Option<Vec<String>> = stored.and_then(|s| serde_json::from_str(&s).ok());
             sqlx::query("UPDATE message SET metadata = json_set(CASE WHEN json_valid(metadata) THEN metadata ELSE '{}' END, '$.labels', json(?1)), updated_at = ?2 WHERE id = ?3")
                 .bind(serde_json::to_string(labels).unwrap_or_else(|_| "[]".to_string()))
                 .bind(&now)
@@ -1163,6 +1168,41 @@ pub(crate) async fn put_changes(pool: &Pool<Sqlite>, provider_id: &str, changes:
                 .execute(pool)
                 .await
                 .map_err(|e| format!("Failed to store the labels: {}", e))?;
+            if let (Some(conversation_id), Some(before)) = (conversation_id.as_ref(), before.as_ref()) {
+                let was_inbox = before.iter().any(|l| l == "INBOX");
+                let is_inbox = labels.iter().any(|l| l == "INBOX");
+                if was_inbox && !is_inbox {
+                    sqlx::query(
+                        "UPDATE conversation SET is_archived = 1, updated_at = ?2
+                        WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM message m, json_each(CASE WHEN json_valid(m.metadata) THEN m.metadata ELSE '{}' END, '$.labels') l
+                            WHERE m.conversation_id = ?1 AND m.deleted_datetime IS NULL AND l.value = 'INBOX')",
+                    )
+                    .bind(conversation_id)
+                    .bind(&now)
+                    .execute(pool)
+                    .await
+                    .map_err(|e| format!("Failed to store the archived state: {}", e))?;
+                } else if !was_inbox && is_inbox {
+                    sqlx::query("UPDATE conversation SET is_archived = 0, updated_at = ?2 WHERE id = ?1")
+                        .bind(conversation_id)
+                        .bind(&now)
+                        .execute(pool)
+                        .await
+                        .map_err(|e| format!("Failed to store the archived state: {}", e))?;
+                }
+                if !before.iter().any(|l| l == "TRASH") && labels.iter().any(|l| l == "TRASH") {
+                    sqlx::query(
+                        "UPDATE conversation SET deleted_at = COALESCE(deleted_at, ?2)
+                        WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM message m WHERE m.conversation_id = ?1
+                            AND NOT EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(m.metadata) THEN m.metadata ELSE '{}' END, '$.labels') l WHERE l.value = 'TRASH'))",
+                    )
+                    .bind(conversation_id)
+                    .bind(&now)
+                    .execute(pool)
+                    .await
+                    .map_err(|e| format!("Failed to store the deleted state: {}", e))?;
+                }
+            }
         }
         if let Some(reactions) = &change.reactions {
             let list: Vec<serde_json::Value> = reactions.iter().map(|(emoji, user)| serde_json::json!({ "emoji": crate::content::emoji::canonical_reaction(emoji), "user": user })).collect();
@@ -1201,9 +1241,6 @@ pub(crate) async fn put_changes(pool: &Pool<Sqlite>, provider_id: &str, changes:
             };
             sqlx::query(statement).bind(Uuid::new_v4().to_string()).bind(&id).bind(profile_id).bind(&now).execute(pool).await.map_err(|e| format!("Failed to store the flag: {}", e))?;
         }
-        if let Some(conversation_id) = conversation_id.as_ref().filter(|c| change.labels.is_some() && !labelled.contains(c)) {
-            labelled.push(conversation_id.clone());
-        }
         if let Some(conversation_id) = conversation_id.filter(|c| !touched.contains(c)) {
             touched.push(conversation_id);
         }
@@ -1217,29 +1254,6 @@ pub(crate) async fn put_changes(pool: &Pool<Sqlite>, provider_id: &str, changes:
         .execute(pool)
         .await
         .map_err(|e| format!("Failed to refresh the unread count: {}", e))?;
-    }
-    for conversation_id in &labelled {
-        sqlx::query(
-            "UPDATE conversation SET is_archived = NOT EXISTS (SELECT 1 FROM message m, json_each(CASE WHEN json_valid(m.metadata) THEN m.metadata ELSE '{}' END, '$.labels') l
-                WHERE m.conversation_id = ?1 AND m.deleted_datetime IS NULL AND l.value = 'INBOX'), updated_at = ?2
-            WHERE id = ?1 AND EXISTS (SELECT 1 FROM message m WHERE m.conversation_id = ?1 AND json_type(CASE WHEN json_valid(m.metadata) THEN m.metadata ELSE '{}' END, '$.labels') = 'array')",
-        )
-        .bind(conversation_id)
-        .bind(&now)
-        .execute(pool)
-        .await
-        .map_err(|e| format!("Failed to store the archived state: {}", e))?;
-        sqlx::query(
-            "UPDATE conversation SET deleted_at = COALESCE(deleted_at, ?2)
-            WHERE id = ?1 AND EXISTS (SELECT 1 FROM message m WHERE m.conversation_id = ?1 AND json_type(CASE WHEN json_valid(m.metadata) THEN m.metadata ELSE '{}' END, '$.labels') = 'array')
-                AND NOT EXISTS (SELECT 1 FROM message m WHERE m.conversation_id = ?1
-                    AND NOT EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(m.metadata) THEN m.metadata ELSE '{}' END, '$.labels') l WHERE l.value = 'TRASH'))",
-        )
-        .bind(conversation_id)
-        .bind(&now)
-        .execute(pool)
-        .await
-        .map_err(|e| format!("Failed to store the deleted state: {}", e))?;
     }
     Ok(touched)
 }
