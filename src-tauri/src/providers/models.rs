@@ -1135,6 +1135,7 @@ pub async fn generate_summary_from_db_messages(
 pub(crate) async fn put_changes(pool: &Pool<Sqlite>, provider_id: &str, changes: &[crate::providers::traits::RemoteChange]) -> Result<Vec<String>, String> {
     let now = Utc::now().to_rfc3339();
     let mut touched: Vec<String> = Vec::new();
+    let mut labelled: Vec<String> = Vec::new();
     let profile_id: Option<String> = sqlx::query_scalar("SELECT profile_id FROM provider WHERE id = ?1")
         .bind(provider_id)
         .fetch_optional(pool)
@@ -1200,6 +1201,9 @@ pub(crate) async fn put_changes(pool: &Pool<Sqlite>, provider_id: &str, changes:
             };
             sqlx::query(statement).bind(Uuid::new_v4().to_string()).bind(&id).bind(profile_id).bind(&now).execute(pool).await.map_err(|e| format!("Failed to store the flag: {}", e))?;
         }
+        if let Some(conversation_id) = conversation_id.as_ref().filter(|c| change.labels.is_some() && !labelled.contains(c)) {
+            labelled.push(conversation_id.clone());
+        }
         if let Some(conversation_id) = conversation_id.filter(|c| !touched.contains(c)) {
             touched.push(conversation_id);
         }
@@ -1213,6 +1217,29 @@ pub(crate) async fn put_changes(pool: &Pool<Sqlite>, provider_id: &str, changes:
         .execute(pool)
         .await
         .map_err(|e| format!("Failed to refresh the unread count: {}", e))?;
+    }
+    for conversation_id in &labelled {
+        sqlx::query(
+            "UPDATE conversation SET is_archived = NOT EXISTS (SELECT 1 FROM message m, json_each(CASE WHEN json_valid(m.metadata) THEN m.metadata ELSE '{}' END, '$.labels') l
+                WHERE m.conversation_id = ?1 AND m.deleted_datetime IS NULL AND l.value = 'INBOX'), updated_at = ?2
+            WHERE id = ?1 AND EXISTS (SELECT 1 FROM message m WHERE m.conversation_id = ?1 AND json_type(CASE WHEN json_valid(m.metadata) THEN m.metadata ELSE '{}' END, '$.labels') = 'array')",
+        )
+        .bind(conversation_id)
+        .bind(&now)
+        .execute(pool)
+        .await
+        .map_err(|e| format!("Failed to store the archived state: {}", e))?;
+        sqlx::query(
+            "UPDATE conversation SET deleted_at = COALESCE(deleted_at, ?2)
+            WHERE id = ?1 AND EXISTS (SELECT 1 FROM message m WHERE m.conversation_id = ?1 AND json_type(CASE WHEN json_valid(m.metadata) THEN m.metadata ELSE '{}' END, '$.labels') = 'array')
+                AND NOT EXISTS (SELECT 1 FROM message m WHERE m.conversation_id = ?1
+                    AND NOT EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(m.metadata) THEN m.metadata ELSE '{}' END, '$.labels') l WHERE l.value = 'TRASH'))",
+        )
+        .bind(conversation_id)
+        .bind(&now)
+        .execute(pool)
+        .await
+        .map_err(|e| format!("Failed to store the deleted state: {}", e))?;
     }
     Ok(touched)
 }
